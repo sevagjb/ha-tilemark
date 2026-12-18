@@ -1,0 +1,177 @@
+# TileMark for Home Assistant
+
+A small custom integration that adds a **read-only TileMark page** to the Home Assistant sidebar. It reads your existing TileMark account from an external TileMark server. It does not run a TileMark server, copy its database, or replace the TileMark add-on.
+
+![TileMark sidebar page with sample links](docs/sidebar-preview.png)
+
+*The page with sample data. In Home Assistant it appears inside the normal sidebar and top bar.*
+
+## What it does
+
+- Adds one sidebar page per configured TileMark account, named like **TileMark – Ada**.
+- Shows that account's own groups, subgroups, links, titles, notes, descriptions, pinned state, broken-link badge and pictures.
+- Searches across titles, addresses, notes, descriptions and group names; filters by group.
+- Loads pictures through the Home Assistant backend, so the sync key never reaches the browser.
+- Refreshes every five minutes with a conditional `ETag` request, plus a **Refresh** button.
+- Keeps the last loaded metadata in memory and marks it as stale if the server is unavailable.
+- Has an **Open server** button so adding and editing links stays on the TileMark server.
+
+### What it does not do
+
+This is deliberately a **viewer**, not a full copy of the TileMark editor. You cannot add, edit, delete, reorder or mark links as broken from inside Home Assistant. It does not create sensors, services, entities or MQTT discovery messages and does not need MQTT. It shows only the links belonging to the account whose sync key you enter; groups that other people shared with that account are not part of TileMark's sync API.
+
+A full interactive TileMark page embedded in Home Assistant would be a different design: it would need cross-site cookies or a server-side reverse proxy, and TileMark's strict frame and cross-site rules make that unreliable across browsers. This integration avoids those problems by using TileMark's purpose-built read-only sync API.
+
+## Requirements
+
+- A running external TileMark server, version **2.17 or newer** (the sync v1 API). The integration is aimed at TileMark 2.18.0's API.
+- Home Assistant with custom integrations (Home Assistant OS, Supervised, Container or Core all work). Tested against **Home Assistant 2026.12.2**. HACS is optional.
+- The TileMark server must be reachable from Home Assistant itself, not just from your browser.
+- Use the server's **https** address where possible. Plain `http` works on a trusted network but sends the sync key unencrypted. A self-signed certificate, a login page in front of TileMark (Cloudflare Access and similar), or an HTTP-to-HTTPS redirect is not handled; use the final https address and a valid certificate.
+
+## Install
+
+### HACS (recommended once the repository is on GitHub)
+
+1. In HACS, open the **⋮** menu → **Custom repositories**.
+2. Add `https://github.com/sevagjb/ha-tilemark` and choose category **Integration**.
+3. Install **TileMark**, then restart Home Assistant.
+4. Go to **Settings → Devices & services → Add integration → TileMark**.
+
+If your GitHub repository has a different owner or name, use that repository URL instead. The manifest currently names `sevagjb/ha-tilemark` as its documentation and issue tracker.
+
+### Manual
+
+Copy `custom_components/tilemark` from this repository into your Home Assistant configuration's `custom_components` folder, restart Home Assistant, then add **TileMark** under **Settings → Devices & services**.
+
+## Get a sync key from your TileMark server
+
+On the external TileMark server, signed in as the account you want to display:
+
+1. Open **👤 Your account → Copy of another TileMark**.
+2. Under **Let another TileMark follow this one**, choose **Create sync key** and name it something like *Home Assistant integration*.
+3. Copy the key shown once. It starts with `tmsync_`.
+
+A sync key can read that one account's links, notes and pictures and nothing else. It cannot change anything or sign in. Treat it like a password. Create a separate key per TileMark consumer so you can remove one without affecting the other. The same screen lets you remove the key later.
+
+If the account already follows another TileMark, TileMark refuses to provide its library for another follower. Use an account that does not follow another TileMark, or configure the original server instead.
+
+## Add the integration
+
+Enter:
+
+| Field | Value |
+| --- | --- |
+| TileMark server address | The external server's base address, for example `https://links.example.com`. A reverse-proxy path prefix is kept. Do not include `/api/sync`, a query string, a fragment, or a username/password. `/login` and `/save` at the end are removed automatically. |
+| Sync key | The `tmsync_...` key created above. |
+| Allow all Home Assistant users to view this library | **Off by default.** |
+
+The integration checks the address and key with one read-only `GET /api/sync` request. On success the sidebar page appears immediately as **TileMark – username**; you do not need to recreate the TileMark account or touch the add-on.
+
+### Who can see it
+
+- **Off (default):** only the Home Assistant user who added the config entry can load its data or pictures. Other Home Assistant users who can see the sidebar item get a "This page is private" message.
+- **On:** every Home Assistant user who can open the sidebar item can see that TileMark library. They still cannot change anything on the server.
+
+The config entry is owned by the Home Assistant user who created it. Turning the option on or off does not transfer ownership.
+
+Home Assistant panels are visible to all users or, with a separate setting, only to admins; they cannot be shown to one named non-admin user at a time. The integration therefore enforces privacy at the data endpoints: hiding the page is not the security boundary. Other users may still see the sidebar item even when access is denied. If you need one private library per household member, each person can add their own TileMark account and entry, but each configured page remains in the shared sidebar. If that clutter matters, use one shared TileMark account/library for the household and leave the option on.
+
+### Updating the address, account or sharing option
+
+Open the TileMark integration entry's menu → **Reconfigure**. You will re-enter the server address and a sync key, and can change **Allow all Home Assistant users**. Reconfiguring to an account on another server updates the page's identity and title. Going back to an already configured server/account aborts with "already configured".
+
+### Key removed or account no longer readable
+
+If TileMark returns 401 or 403 for the key, Home Assistant starts a **reauthentication** flow. Create a new sync key on the same TileMark account and enter it there. A key for a different account/server is rejected in that flow; use **Reconfigure** to move the entry instead.
+
+## How it works
+
+```
+TileMark server
+  GET /api/sync               (Authorization: Bearer <sync key>, ETag)
+  GET /api/sync/pictures/<n>  (same key)
+          ▲
+          │  server-side only
+Home Assistant custom integration
+  config flow / reauth / reconfigure
+  DataUpdateCoordinator, every 5 minutes
+  sanitizes every server field
+  /api/tilemark/state/<entry>     (HA user auth + owner check)
+  /api/tilemark/refresh/<entry>   (HA user auth + owner check, POST)
+  /api/tilemark/picture/<entry>/<name>
+  /tilemark_static/tilemark-panel.js (public static module, no secrets)
+          ▲
+          │  signed-in Home Assistant user (hass.fetchWithAuth)
+TileMark custom sidebar page
+  vanilla JavaScript custom element, shadow DOM, no build step
+```
+
+Security details:
+
+- The sync key is stored in the Home Assistant config entry (in Home Assistant's normal config-entry storage) and is only sent to the address you configured. It is never included in JSON sent to the page or in logs.
+- Remote requests never follow redirects. The JSON and picture responses have size limits. Every remote field is validated before it reaches the browser.
+- Link addresses are accepted only with `http`/`https`. Pictures are accepted only when the current library references them, must have TileMark's safe file name shape, and must actually be WebP/PNG data.
+- Titles, notes, descriptions and group names are inserted into the page as text, never as HTML.
+- The thumbnail proxy and data endpoints require a signed-in Home Assistant user and apply the owner/sharing check. The publicly readable JavaScript module contains no per-user configuration.
+- The page displays the account's own sync data; it does not show TileMark preferences such as theme, tile size or chosen layout.
+
+## Limitations and notes
+
+- **Read-only.** Use **Open server** for edits.
+- **No sensors or automations.** The existing TileMark add-on's MQTT sensors, if you use them, are separate and are not modified by this integration.
+- **Five-minute freshness.** The page shows the last server snapshot, marked stale after a failed update. The backend checks for changes every five minutes, and you can press **Refresh** for an immediate check. Clicking a link does not write an "opened" record back to the server.
+- **Pictures** are fetched on demand for cards near the viewport, at most four at a time. They are held as per-tab blob URLs and disappear when the tab/page is closed. If a picture fails, the card shows a coloured initial instead.
+- **Large libraries.** The page renders 120 cards at a time and loads more on demand. The integration accepts up to 20 MiB of sync metadata, 5,000 groups and 50,000 links.
+- **English UI.** The configuration text and sidebar page are currently English only. TileMark content in any language is displayed as supplied by the server.
+- **Both can coexist.** Installing this integration does not install, update, disable or remove the TileMark add-on or server. You may see both sidebar items; use the one you prefer and remove the other separately if you no longer want it. Removing this integration removes its page and config entry; it never deletes data on the TileMark server.
+- **Backups.** As with other integration credentials, your Home Assistant backups contain the config entry and therefore the sync key. Protect and encrypt Home Assistant backups accordingly. Revoke the key on the server if a backup is exposed.
+
+## Remove it
+
+1. Go to **Settings → Devices & services → TileMark → ⋮ → Delete**. Its sidebar page disappears and no TileMark server data is changed.
+2. If installed manually, also remove `custom_components/tilemark`.
+3. Revoke the *Home Assistant integration* sync key on the TileMark server under **Your account → Copy of another TileMark** (or **Settings → Connections**).
+
+Removing the TileMark add-on is a separate choice; this integration never does it for you.
+
+## Repository and identifier
+
+- Integration manifest domain and config-entry domain: **`tilemark`**
+- Integration/display name: **TileMark**
+- Proposed GitHub repository: **`sevagjb/ha-tilemark`**
+- HACS category: **Integration**
+- Integration files live under **`custom_components/tilemark`**.
+
+GitHub assigns a numeric repository ID automatically and it is not needed for HACS or Home Assistant. The values you add are the repository URL above (HACS custom repository) and the domain `tilemark` (already declared in `manifest.json`).
+
+## Development and tests
+
+The repository has no runtime Python packages of its own; Home Assistant already supplies `aiohttp`, `voluptuous` and `yarl`.
+
+```bash
+# Python tests: real Home Assistant 2026.12.2 test instance + fake remote server
+pip install -r requirements_test.txt
+pytest -q
+
+# Sidebar JavaScript tests: jsdom, no browser needed
+npm ci
+npm run test:js
+```
+
+The suite covers URL and sync-response sanitization, sync key handling, `ETag`/304 refresh, config flow, reauthentication, reconfiguration, sidebar registration, owner-only and all-user access, picture proxying, stale/error states, search, group filtering, escaping and safe link URLs. The remote TileMark used in the tests is a small local stand-in that speaks sync v1; it does not replace a final check against your own server.
+
+Repository layout:
+
+```
+custom_components/tilemark/   integration code
+  frontend/tilemark-panel.js   sidebar custom element
+  translations/en.json        config-flow text
+tests/                        pytest + node:test suites
+docs/                         preview screenshots
+.github/workflows/tests.yml   test workflow
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE). TileMark itself is a separate MIT project by its own authors at <https://github.com/sevagjb/TileMark>.

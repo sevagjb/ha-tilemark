@@ -1,0 +1,540 @@
+"""End-to-end tests with a real Home Assistant 2026.12 test instance.
+
+The remote side is a tiny threaded HTTP server speaking TileMark's sync API.
+This exercises the actual config flow, dependency setup, sidebar registration,
+authenticated HTTP views, thumbnail proxy, ETag refresh, reauth and reconfigure
+paths without needing a TileMark installation.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import unquote
+
+import pytest
+from custom_components.tilemark.const import (
+    CONF_ALLOW_ALL_USERS,
+    CONF_API_KEY,
+    CONF_BASE_URL,
+    CONF_OWNER_USER_ID,
+    DATA_COORDINATORS,
+    DOMAIN,
+    PANEL_ASSET_PATH,
+    PANEL_ELEMENT,
+    panel_url_path,
+)
+from homeassistant import config_entries
+from homeassistant.components import frontend
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import async_fire_time_changed
+
+BASE_PATH = "/tilemark"
+KEY = "tmsync_old-test-key"
+NEW_KEY = "tmsync_new-test-key"
+WEBP = b"RIFF" + b"\x00" * 4 + b"WEBP" + b"fake-webp-body"
+PNG = b"\x89PNG\r\n\x1a\n" + b"fake-png-body"
+
+
+def library_payload() -> dict[str, Any]:
+    return {
+        "format": "tilemark-sync",
+        "version": 1,
+        "install": "0123456789abcdef",
+        "username": "Ada",
+        "groups": [
+            {
+                "id": 1,
+                "parent_id": None,
+                "name": "Home",
+                "color": "#4c8bf5",
+                "position": 1,
+            },
+            {
+                "id": 2,
+                "parent_id": 1,
+                "name": "Recipes",
+                "color": "#e0a31b",
+                "position": 2,
+            },
+        ],
+        "links": [
+            {
+                "id": 10,
+                "url": "https://example.com/recipe",
+                "title": "Soup",
+                "description": "Dinner",
+                "group_id": 2,
+                "created_at": 100,
+                "position": 2,
+                "pinned": 1,
+                "note": "Try this",
+                "opened_at": 0,
+                "broken": 0,
+                "thumb": "10-123-abc.webp",
+                "thumb_kind": "image",
+                "custom_title": 0,
+                "final_key": "https://example.com/recipe",
+            },
+            {
+                "id": 11,
+                "url": "https://example.org/docs",
+                "title": "Docs",
+                "description": "Useful docs",
+                "group_id": 1,
+                "created_at": 101,
+                "position": 1,
+                "pinned": 0,
+                "note": "",
+                "opened_at": 0,
+                "broken": 0,
+                "thumb": "",
+                "thumb_kind": "",
+                "custom_title": 0,
+                "final_key": "",
+            },
+        ],
+    }
+
+
+class RemoteTileMark:
+    """Small remote TileMark stand-in running in a background thread."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.expected_key = KEY
+        self.calls: list[dict[str, Any]] = []
+        self.pictures: dict[str, tuple[bytes, str]] = {
+            "10-123-abc.webp": (WEBP, "image/webp"),
+        }
+        self._payload = library_payload()
+        self._body, self._etag = self._encode()
+        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self._httpd.remote = self  # type: ignore[attr-defined]
+        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+        self._thread.start()
+        self.base_url = f"http://127.0.0.1:{self._httpd.server_address[1]}{BASE_PATH}"
+
+    def _encode(self) -> tuple[bytes, str]:
+        body = json.dumps(self._payload, ensure_ascii=False, sort_keys=True).encode()
+        return body, '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+
+    def set_library(self, payload: dict[str, Any]) -> None:
+        with self.lock:
+            self._payload = payload
+            self._body, self._etag = self._encode()
+
+    def close(self) -> None:
+        self._httpd.shutdown()
+        self._httpd.server_close()
+        self._thread.join(timeout=5)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "FakeTileMark/2.18.0"
+    server: ThreadingHTTPServer
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        return
+
+    def _send(
+        self,
+        status: int,
+        body: bytes = b"",
+        content_type: str = "application/json",
+        **headers: str,
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        for key, value in headers.items():
+            self.send_header(key.replace("_", "-"), value)
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        remote: RemoteTileMark = self.server.remote  # type: ignore[attr-defined]
+        path = unquote(self.path)
+        auth = self.headers.get("Authorization", "")
+        if_none_match = self.headers.get("If-None-Match", "")
+        with remote.lock:
+            remote.calls.append(
+                {"path": path, "authorization": auth, "if_none_match": if_none_match}
+            )
+            expected_key = remote.expected_key
+            pictures = dict(remote.pictures)
+            body = remote._body
+            etag = remote._etag
+
+        if auth != f"Bearer {expected_key}":
+            self._send(401, b'{"error":"This sync key is not valid.","sync":1}')
+            return
+
+        if "/api/sync/pictures/" in path:
+            name = path.rsplit("/", 1)[-1]
+            if name in pictures:
+                payload, content_type = pictures[name]
+                self._send(200, payload, content_type)
+            else:
+                self._send(404, b'{"error":"Not found","sync":1}')
+            return
+
+        if path.endswith("/api/sync"):
+            if if_none_match == etag:
+                self._send(304, b"", etag=etag)
+            else:
+                self._send(200, body, etag=etag)
+            return
+
+        self._send(404, b'{"error":"Not found"}')
+
+
+@pytest.fixture
+def remote_tilemark() -> Any:
+    remote = RemoteTileMark()
+    yield remote
+    remote.close()
+
+
+async def _create_entry(
+    hass: HomeAssistant, remote: RemoteTileMark, user_id: str, allow_all: bool = False
+) -> Any:
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_USER, "user_id": user_id},
+    )
+    assert flow["type"] is FlowResultType.FORM
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        {
+            CONF_BASE_URL: remote.base_url + "/login",
+            CONF_API_KEY: KEY,
+            CONF_ALLOW_ALL_USERS: allow_all,
+        },
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    entries = hass.config_entries.async_entries(DOMAIN)
+    assert len(entries) == 1
+    assert entries[0].state is ConfigEntryState.LOADED
+    return entries[0]
+
+
+async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_client: Any,
+    hass_read_only_access_token: str,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+
+    assert entry.title == "TileMark – Ada"
+    assert entry.unique_id == "0123456789abcdef:ada"
+    assert entry.data[CONF_BASE_URL] == remote_tilemark.base_url
+    assert entry.data[CONF_OWNER_USER_ID] == hass_admin_user.id
+    assert entry.data[CONF_ALLOW_ALL_USERS] is False
+
+    panels = hass.data[frontend.DATA_PANELS]
+    panel = panels[panel_url_path(entry.entry_id)]
+    assert panel.component_name == "custom"
+    assert panel.sidebar_icon == "mdi:bookmark-multiple"
+    assert panel.sidebar_title == "TileMark – Ada"
+    assert panel.require_admin is False
+    assert panel.config["entry_id"] == entry.entry_id
+    assert panel.config["_panel_custom"]["name"] == PANEL_ELEMENT
+    assert panel.config["_panel_custom"]["module_url"] == PANEL_ASSET_PATH
+    assert panel.config["_panel_custom"]["embed_iframe"] is False
+    assert panel.config["_panel_custom"]["trust_external"] is False
+
+    coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    assert coordinator.data is not None
+    assert coordinator.data.username == "Ada"
+    assert len(coordinator.data.links) == 2
+
+    client = await hass_client()
+    response = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert response.status == 200
+    snapshot = await response.json()
+    assert snapshot["username"] == "Ada"
+    assert snapshot["server_url"] == remote_tilemark.base_url
+    assert snapshot["stale"] is False
+    assert snapshot["updated_at"] > 0
+    assert len(snapshot["groups"]) == 2
+    assert len(snapshot["links"]) == 2
+    assert snapshot["links"][0]["title"] == "Soup"
+    assert snapshot["links"][0]["url"] == "https://example.com/recipe"
+    assert snapshot["links"][0]["note"] == "Try this"
+    assert snapshot["links"][0]["thumb"] == "10-123-abc.webp"
+    # The read-only sync key must never be included in data sent to a browser.
+    serialized = json.dumps(snapshot)
+    assert KEY not in serialized
+    assert CONF_API_KEY not in serialized
+
+    picture = await client.get(
+        f"/api/tilemark/picture/{entry.entry_id}/10-123-abc.webp"
+    )
+    assert picture.status == 200
+    assert picture.content_type == "image/webp"
+    assert await picture.read() == WEBP
+    assert picture.headers["X-Content-Type-Options"] == "nosniff"
+
+    # A picture the library does not reference is not a general-purpose proxy.
+    before = len(remote_tilemark.calls)
+    missing = await client.get(f"/api/tilemark/picture/{entry.entry_id}/secret.webp")
+    assert missing.status == 404
+    assert len(remote_tilemark.calls) == before
+
+    # Another signed-in Home Assistant user cannot load the private library.
+    read_only_client = await hass_client(hass_read_only_access_token)
+    denied = await read_only_client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert denied.status == 403
+    denied_picture = await read_only_client.get(
+        f"/api/tilemark/picture/{entry.entry_id}/10-123-abc.webp"
+    )
+    assert denied_picture.status == 403
+
+    # The JavaScript module is public (it contains no credentials) but is not
+    # needed to read the library.
+    asset = await client.get(PANEL_ASSET_PATH)
+    assert asset.status == 200
+    assert asset.content_type == "text/javascript"
+    assert "TILEMARK_ELEMENT" in await asset.text()
+
+    # Every remote call carried the sync key and no Authorization-less call was
+    # made for library data.
+    assert remote_tilemark.calls
+    assert all(
+        call["authorization"] == f"Bearer {KEY}" for call in remote_tilemark.calls
+    )
+    assert all(
+        call["path"].startswith(BASE_PATH + "/") for call in remote_tilemark.calls
+    )
+
+
+async def test_refresh_uses_etag_and_updates_the_page(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_client: Any,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    client = await hass_client()
+    first = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert first.status == 200
+
+    # No change: conditional GET gets 304 and the old library stays.
+    calls_before = len(remote_tilemark.calls)
+    cached = await client.post(f"/api/tilemark/refresh/{entry.entry_id}")
+    assert cached.status == 200
+    cached_data = await cached.json()
+    assert len(cached_data["links"]) == 2
+    assert len(remote_tilemark.calls) == calls_before + 1
+    assert (
+        remote_tilemark.calls[-1]["if_none_match"]
+        == '"'
+        + hashlib.sha256(
+            json.dumps(library_payload(), ensure_ascii=False, sort_keys=True).encode()
+        ).hexdigest()[:32]
+        + '"'
+    )
+
+    # Changed library: full GET, sanitized new link reaches the page.
+    changed = library_payload()
+    changed["links"].append(
+        {
+            "id": 12,
+            "url": "https://example.net/new",
+            "title": "New link",
+            "group_id": 1,
+            "position": 3,
+            "thumb_kind": "icon",
+        }
+    )
+    remote_tilemark.set_library(changed)
+    updated = await client.post(f"/api/tilemark/refresh/{entry.entry_id}")
+    assert updated.status == 200
+    updated_data = await updated.json()
+    assert len(updated_data["links"]) == 3
+    assert updated_data["links"][-1]["title"] == "New link"
+    assert remote_tilemark.calls[-1]["path"].endswith("/api/sync")
+    assert remote_tilemark.calls[-1]["authorization"] == f"Bearer {KEY}"
+
+
+async def test_coordinator_polls_without_entities(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+) -> None:
+    """The no-op listener must keep the five-minute refresh alive."""
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    assert coordinator._unsub_refresh is not None
+
+    changed = library_payload()
+    changed["links"].append(
+        {
+            "id": 12,
+            "url": "https://example.net/polled",
+            "title": "Arrived by polling",
+            "group_id": 1,
+            "position": 3,
+        }
+    )
+    remote_tilemark.set_library(changed)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=5, seconds=1))
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert coordinator.data is not None
+    assert len(coordinator.data.links) == 3
+    assert coordinator.data.links[-1]["title"] == "Arrived by polling"
+
+
+async def test_allow_all_users_and_reconfigure(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_client: Any,
+    hass_read_only_access_token: str,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    read_only_client = await hass_client(hass_read_only_access_token)
+
+    denied = await read_only_client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert denied.status == 403
+
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+            "user_id": hass_admin_user.id,
+        },
+    )
+    assert flow["type"] is FlowResultType.FORM
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        {
+            CONF_BASE_URL: remote_tilemark.base_url,
+            CONF_API_KEY: KEY,
+            CONF_ALLOW_ALL_USERS: True,
+        },
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+
+    entries = hass.config_entries.async_entries(DOMAIN)
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data[CONF_ALLOW_ALL_USERS] is True
+    assert panel_url_path(entry.entry_id) in hass.data[frontend.DATA_PANELS]
+
+    allowed = await read_only_client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert allowed.status == 200
+    allowed_picture = await read_only_client.get(
+        f"/api/tilemark/picture/{entry.entry_id}/10-123-abc.webp"
+    )
+    assert allowed_picture.status == 200
+
+
+async def test_reauth_replaces_a_rejected_key(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_client: Any,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    remote_tilemark.expected_key = NEW_KEY
+
+    entry.async_start_reauth(hass)
+    await hass.async_block_till_done()
+    flows = [
+        flow
+        for flow in hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+        if flow["context"].get("entry_id") == entry.entry_id
+        and flow["context"].get("source") == config_entries.SOURCE_REAUTH
+    ]
+    assert len(flows) == 1
+    result = await hass.config_entries.flow.async_configure(
+        flows[0]["flow_id"], {CONF_API_KEY: NEW_KEY}
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data[CONF_API_KEY] == NEW_KEY
+    coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    assert coordinator.data is not None
+
+    client = await hass_client()
+    state = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert state.status == 200
+    assert remote_tilemark.calls[-1]["authorization"] == f"Bearer {NEW_KEY}"
+
+
+async def test_rejected_key_shows_invalid_auth_and_duplicate_aborts(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+) -> None:
+    remote_tilemark.expected_key = "tmsync_something-else"
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_USER, "user_id": hass_admin_user.id},
+    )
+    bad = await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        {CONF_BASE_URL: remote_tilemark.base_url, CONF_API_KEY: KEY},
+    )
+    assert bad["type"] is FlowResultType.FORM
+    assert bad["errors"] == {"base": "invalid_auth"}
+    assert hass.config_entries.async_entries(DOMAIN) == []
+
+    remote_tilemark.expected_key = KEY
+    created = await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        {CONF_BASE_URL: remote_tilemark.base_url, CONF_API_KEY: KEY},
+    )
+    await hass.async_block_till_done()
+    assert created["type"] is FlowResultType.CREATE_ENTRY
+
+    duplicate_flow = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_USER, "user_id": hass_admin_user.id},
+    )
+    duplicate = await hass.config_entries.flow.async_configure(
+        duplicate_flow["flow_id"],
+        {CONF_BASE_URL: remote_tilemark.base_url, CONF_API_KEY: KEY},
+    )
+    assert duplicate["type"] is FlowResultType.ABORT
+    assert duplicate["reason"] == "already_configured"
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_unload_removes_the_sidebar_page(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    path = panel_url_path(entry.entry_id)
+    assert path in hass.data[frontend.DATA_PANELS]
+    assert entry.entry_id in hass.data[DATA_COORDINATORS]
+
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.NOT_LOADED
+    assert path not in hass.data[frontend.DATA_PANELS]
+    assert entry.entry_id not in hass.data[DATA_COORDINATORS]

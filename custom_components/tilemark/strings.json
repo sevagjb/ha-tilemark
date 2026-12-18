@@ -1,0 +1,50 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to TileMark",
+        "description": "Enter the address of an existing TileMark 2.17+ server and a sync key for your account. Create the key on the server under Your account → Copy of another TileMark. The page in Home Assistant is read-only.",
+        "data": {
+          "base_url": "TileMark server address",
+          "sync_key": "Sync key",
+          "allow_all_users": "Allow all Home Assistant users to view this library"
+        },
+        "data_description": {
+          "base_url": "For example https://links.example.com. Include a path prefix if a reverse proxy uses one.",
+          "sync_key": "Starts with tmsync_. It can read this account's own links, groups, notes and pictures, but cannot change anything.",
+          "allow_all_users": "Off by default: only the Home Assistant user who adds this integration can load the page. On: every Home Assistant user who can open the sidebar page can see this library."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Replace the TileMark sync key",
+        "description": "The sync key for {server} was rejected or removed. Create a new sync key for the same TileMark account and enter it here.",
+        "data": {
+          "sync_key": "New sync key"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure TileMark",
+        "description": "Enter the address and a sync key again. You can move the page to another TileMark server or account, or change who may view it.",
+        "data": {
+          "base_url": "TileMark server address",
+          "sync_key": "Sync key",
+          "allow_all_users": "Allow all Home Assistant users to view this library"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Use a complete http:// or https:// address with a host name, no query string, fragment or embedded username/password.",
+      "invalid_auth": "TileMark rejected this sync key. Check that it is a sync key for this account and that it has not been removed.",
+      "cannot_connect": "Could not connect to TileMark. Check the address, HTTPS certificate, and that the server is reachable from Home Assistant. Redirects and Cloudflare/Access sign-in pages are not supported.",
+      "invalid_response": "That server did not return a TileMark 2.17+ sync library. Check the address and server version.",
+      "sync_unavailable": "This TileMark account follows another TileMark, so it cannot be read with a sync key. Follow the original server instead or use an account that does not follow another TileMark.",
+      "unknown": "Unexpected error. Check the Home Assistant log for details."
+    },
+    "abort": {
+      "already_configured": "This TileMark account is already set up in Home Assistant.",
+      "reauth_successful": "The TileMark sync key was replaced.",
+      "reconfigure_successful": "TileMark was updated.",
+      "wrong_account": "That sync key belongs to another TileMark server or account. Reconfigure the integration to change server or account."
+    }
+  }
+}

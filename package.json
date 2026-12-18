@@ -1,0 +1,12 @@
+{
+  "name": "ha-tilemark",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Frontend tests for the TileMark Home Assistant custom integration",
+  "scripts": {
+    "test:js": "node tests/test_panel.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

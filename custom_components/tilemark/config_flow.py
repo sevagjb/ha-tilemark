@@ -1,0 +1,255 @@
+"""Config, reauthentication and reconfigure flows for TileMark."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    BooleanSelector,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
+
+from .api import (
+    TileMarkCannotConnect,
+    TileMarkClient,
+    TileMarkInvalidAuth,
+    TileMarkInvalidResponse,
+    TileMarkSyncUnavailable,
+)
+from .const import (
+    CONF_ALLOW_ALL_USERS,
+    CONF_API_KEY,
+    CONF_BASE_URL,
+    CONF_OWNER_USER_ID,
+    DOMAIN,
+    NAME,
+)
+from .model import SyncLibrary, normalize_base_url
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class InvalidBaseUrl(ValueError):
+    """The address entered is not a usable TileMark base URL."""
+
+
+async def _async_validate(
+    hass: HomeAssistant, raw_base_url: Any, raw_key: Any
+) -> tuple[str, SyncLibrary]:
+    """Normalize the address and verify the key with a read-only request."""
+    try:
+        base_url = normalize_base_url(raw_base_url)
+    except (TypeError, ValueError) as err:
+        raise InvalidBaseUrl(str(err)) from err
+
+    api_key = raw_key.strip() if isinstance(raw_key, str) else ""
+    if not api_key:
+        raise TileMarkInvalidAuth("The sync key is empty.")
+    if len(api_key) > 1024:
+        raise TileMarkInvalidAuth("The sync key is too long.")
+
+    client = TileMarkClient(async_get_clientsession(hass), base_url, api_key)
+    fetched = await client.async_fetch_library()
+    if fetched.library is None:
+        raise TileMarkInvalidResponse("TileMark returned no library.")
+    return base_url, fetched.library
+
+
+def _unique_id(library: SyncLibrary) -> str:
+    """Return a stable id for one account on one TileMark install."""
+    return f"{library.install}:{library.username.casefold()}"
+
+
+def _error_for(err: Exception) -> str:
+    """Map validation failures to translation keys in strings.json."""
+    if isinstance(err, InvalidBaseUrl):
+        return "invalid_url"
+    if isinstance(err, TileMarkInvalidAuth):
+        return "invalid_auth"
+    if isinstance(err, TileMarkInvalidResponse):
+        return "invalid_response"
+    if isinstance(err, TileMarkSyncUnavailable):
+        return "sync_unavailable"
+    if isinstance(err, TileMarkCannotConnect):
+        return "cannot_connect"
+    return "unknown"
+
+
+class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Connect to an existing TileMark server with a sync key."""
+
+    VERSION = 1
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the server address and a read-only sync key."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                base_url, library = await _async_validate(
+                    self.hass, user_input[CONF_BASE_URL], user_input[CONF_API_KEY]
+                )
+            except (
+                InvalidBaseUrl,
+                TileMarkInvalidAuth,
+                TileMarkInvalidResponse,
+                TileMarkSyncUnavailable,
+                TileMarkCannotConnect,
+            ) as err:
+                errors["base"] = _error_for(err)
+            except Exception:
+                _LOGGER.exception("Unexpected error while validating a TileMark server")
+                errors["base"] = "unknown"
+            else:
+                await self.async_set_unique_id(_unique_id(library))
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=f"{NAME} – {library.username}",
+                    data={
+                        CONF_BASE_URL: base_url,
+                        CONF_API_KEY: user_input[CONF_API_KEY].strip(),
+                        CONF_ALLOW_ALL_USERS: bool(
+                            user_input.get(CONF_ALLOW_ALL_USERS, False)
+                        ),
+                        CONF_OWNER_USER_ID: str(self.context.get("user_id") or ""),
+                    },
+                )
+
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_BASE_URL): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.URL)
+                    ),
+                    vol.Required(CONF_API_KEY): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                    vol.Optional(
+                        CONF_ALLOW_ALL_USERS, default=False
+                    ): BooleanSelector(),
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Start reauthentication after the sync key stops working."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for a replacement sync key for the same server and account."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                _base_url, library = await _async_validate(
+                    self.hass,
+                    entry.data[CONF_BASE_URL],
+                    user_input[CONF_API_KEY],
+                )
+            except (
+                InvalidBaseUrl,
+                TileMarkInvalidAuth,
+                TileMarkInvalidResponse,
+                TileMarkSyncUnavailable,
+                TileMarkCannotConnect,
+            ) as err:
+                errors["base"] = _error_for(err)
+            except Exception:
+                _LOGGER.exception("Unexpected error while validating a TileMark server")
+                errors["base"] = "unknown"
+            else:
+                if _unique_id(library) != entry.unique_id:
+                    return self.async_abort(reason="wrong_account")
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={CONF_API_KEY: user_input[CONF_API_KEY].strip()},
+                )
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_API_KEY): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    )
+                }
+            ),
+            errors=errors,
+            description_placeholders={"server": entry.data[CONF_BASE_URL]},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Move to another server or account, or change who may view the page."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                base_url, library = await _async_validate(
+                    self.hass, user_input[CONF_BASE_URL], user_input[CONF_API_KEY]
+                )
+            except (
+                InvalidBaseUrl,
+                TileMarkInvalidAuth,
+                TileMarkInvalidResponse,
+                TileMarkSyncUnavailable,
+                TileMarkCannotConnect,
+            ) as err:
+                errors["base"] = _error_for(err)
+            except Exception:
+                _LOGGER.exception("Unexpected error while validating a TileMark server")
+                errors["base"] = "unknown"
+            else:
+                unique_id = _unique_id(library)
+                existing = self.hass.config_entries.async_entry_for_domain_unique_id(
+                    DOMAIN, unique_id
+                )
+                if existing is not None and existing.entry_id != entry.entry_id:
+                    return self.async_abort(reason="already_configured")
+                return self.async_update_reload_and_abort(
+                    entry,
+                    unique_id=unique_id,
+                    title=f"{NAME} – {library.username}",
+                    data_updates={
+                        CONF_BASE_URL: base_url,
+                        CONF_API_KEY: user_input[CONF_API_KEY].strip(),
+                        CONF_ALLOW_ALL_USERS: bool(
+                            user_input.get(CONF_ALLOW_ALL_USERS, False)
+                        ),
+                    },
+                )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_BASE_URL, default=entry.data[CONF_BASE_URL]
+                    ): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
+                    vol.Required(CONF_API_KEY): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                    vol.Optional(
+                        CONF_ALLOW_ALL_USERS,
+                        default=bool(entry.data.get(CONF_ALLOW_ALL_USERS, False)),
+                    ): BooleanSelector(),
+                }
+            ),
+            errors=errors,
+        )

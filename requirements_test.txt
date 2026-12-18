@@ -1,0 +1,8 @@
+# Home Assistant's official pytest plugin; it pins the matching homeassistant
+# and pytest versions and is the supported test harness for current releases.
+pytest-homeassistant==2026.12.2
+
+# The frontend is a Home Assistant integration dependency in production. It
+# is not a Python dependency of homeassistant itself, so install the exact
+# version required by 2026.12.2 for the sidebar panel setup used in tests.
+home-assistant-frontend==20261125.5
