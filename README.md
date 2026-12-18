@@ -75,6 +75,8 @@ The integration checks the address and key with one read-only `GET /api/sync` re
 
 The config entry is owned by the Home Assistant user who created it. Turning the option on or off does not transfer ownership.
 
+**Upgrading from 0.1.0:** version 0.1.0 looked for the setup user in a place Home Assistant does not populate, so its new entries had no recorded owner and could show the "private" page even to their creator. Version 0.1.1 records the signed-in user from the actual setup request. Existing ownerless entries are deliberately left readable by signed-in Home Assistant users after the upgrade so they are not locked out. To restore the default owner-only access for an old entry, open its menu → **Reconfigure** (re-enter the sync key and save), or remove and add the entry again. Reconfiguring records the acting Home Assistant user as owner.
+
 Home Assistant panels are visible to all users or, with a separate setting, only to admins; they cannot be shown to one named non-admin user at a time. The integration therefore enforces privacy at the data endpoints: hiding the page is not the security boundary. Other users may still see the sidebar item even when access is denied. If you need one private library per household member, each person can add their own TileMark account and entry, but each configured page remains in the shared sidebar. If that clutter matters, use one shared TileMark account/library for the household and leave the option on.
 
 ### Updating the address, account or sharing option

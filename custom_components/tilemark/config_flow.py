@@ -7,9 +7,11 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components.http import KEY_HASS_USER
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.http import current_request
 from homeassistant.helpers.selector import (
     BooleanSelector,
     TextSelector,
@@ -39,6 +41,22 @@ _LOGGER = logging.getLogger(__name__)
 
 class InvalidBaseUrl(ValueError):
     """The address entered is not a usable TileMark base URL."""
+
+
+def _request_user_id() -> str:
+    """Return the Home Assistant user making the current HTTP flow request.
+
+    Config-flow context does not include the signed-in Home Assistant user for
+    a normal user flow, so it cannot be used to record page ownership. The
+    HTTP request that drives the flow is available through Home Assistant's
+    request context while a step runs. Background flows (reauth) have no
+    request and intentionally return an empty string.
+    """
+    request = current_request.get()
+    if request is None:
+        return ""
+    user = request.get(KEY_HASS_USER)
+    return str(user.id) if user is not None else ""
 
 
 async def _async_validate(
@@ -120,7 +138,8 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_ALLOW_ALL_USERS: bool(
                             user_input.get(CONF_ALLOW_ALL_USERS, False)
                         ),
-                        CONF_OWNER_USER_ID: str(self.context.get("user_id") or ""),
+                        CONF_OWNER_USER_ID: _request_user_id()
+                        or str(self.context.get("user_id") or ""),
                     },
                 )
 
@@ -222,17 +241,24 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
                 if existing is not None and existing.entry_id != entry.entry_id:
                     return self.async_abort(reason="already_configured")
+                data_updates: dict[str, Any] = {
+                    CONF_BASE_URL: base_url,
+                    CONF_API_KEY: user_input[CONF_API_KEY].strip(),
+                    CONF_ALLOW_ALL_USERS: bool(
+                        user_input.get(CONF_ALLOW_ALL_USERS, False)
+                    ),
+                }
+                # Entries made by version 0.1.0 have no recorded owner because
+                # the real Home Assistant flow context has no user_id. Let the
+                # user who reconfigures such an entry claim ownership again.
+                current_user_id = _request_user_id()
+                if not entry.data.get(CONF_OWNER_USER_ID) and current_user_id:
+                    data_updates[CONF_OWNER_USER_ID] = current_user_id
                 return self.async_update_reload_and_abort(
                     entry,
                     unique_id=unique_id,
                     title=f"{NAME} – {library.username}",
-                    data_updates={
-                        CONF_BASE_URL: base_url,
-                        CONF_API_KEY: user_input[CONF_API_KEY].strip(),
-                        CONF_ALLOW_ALL_USERS: bool(
-                            user_input.get(CONF_ALLOW_ALL_USERS, False)
-                        ),
-                    },
+                    data_updates=data_updates,
                 )
 
         return self.async_show_form(

@@ -33,6 +33,7 @@ from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
@@ -228,6 +229,38 @@ async def _create_entry(
     return entries[0]
 
 
+async def _create_entry_via_http(
+    hass: HomeAssistant, remote: RemoteTileMark, client: Any, allow_all: bool = False
+) -> Any:
+    """Create an entry through the real HTTP config-flow views.
+
+    Unlike calling the flow manager directly, this exercises the HTTP request
+    context from which the signed-in Home Assistant user has to be captured.
+    """
+    response = await client.post(
+        "/api/config/config_entries/flow", json={"handler": DOMAIN}
+    )
+    assert response.status == 200, await response.text()
+    flow = await response.json()
+    assert flow["type"] == FlowResultType.FORM.value, flow
+    response = await client.post(
+        f"/api/config/config_entries/flow/{flow['flow_id']}",
+        json={
+            CONF_BASE_URL: remote.base_url + "/login",
+            CONF_API_KEY: KEY,
+            CONF_ALLOW_ALL_USERS: allow_all,
+        },
+    )
+    assert response.status == 200, await response.text()
+    result = await response.json()
+    await hass.async_block_till_done()
+    assert result["type"] == FlowResultType.CREATE_ENTRY.value, result
+    entries = hass.config_entries.async_entries(DOMAIN)
+    assert len(entries) == 1
+    assert entries[0].state is ConfigEntryState.LOADED
+    return entries[0]
+
+
 async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     hass: HomeAssistant,
     remote_tilemark: RemoteTileMark,
@@ -318,6 +351,89 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     assert all(
         call["path"].startswith(BASE_PATH + "/") for call in remote_tilemark.calls
     )
+
+
+async def test_http_config_flow_records_the_signed_in_user_as_owner(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_client: Any,
+    hass_read_only_access_token: str,
+) -> None:
+    """Regression test: the normal HTTP flow has no user_id in its context."""
+    assert await async_setup_component(hass, DOMAIN, {})
+    client = await hass_client()
+    entry = await _create_entry_via_http(hass, remote_tilemark, client)
+
+    assert entry.data[CONF_OWNER_USER_ID] == hass_admin_user.id
+
+    allowed = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert allowed.status == 200
+    assert (await allowed.json())["username"] == "Ada"
+
+    read_only_client = await hass_client(hass_read_only_access_token)
+    denied = await read_only_client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert denied.status == 403
+
+
+async def test_legacy_ownerless_entry_is_not_locked_out_and_can_be_claimed(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_client: Any,
+    hass_read_only_access_token: str,
+) -> None:
+    """An entry made by 0.1.0 has no owner; it must remain usable after upgrade."""
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        {
+            CONF_BASE_URL: remote_tilemark.base_url,
+            CONF_API_KEY: KEY,
+            CONF_ALLOW_ALL_USERS: False,
+        },
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.data[CONF_OWNER_USER_ID] == ""
+
+    client = await hass_client()
+    ownerless = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert ownerless.status == 200
+
+    read_only_client = await hass_client(hass_read_only_access_token)
+    assert (
+        await read_only_client.get(f"/api/tilemark/state/{entry.entry_id}")
+    ).status == 200
+
+    # Reconfiguring through a real HTTP request records the acting user as the
+    # owner, restoring the default owner-only restriction for this old entry.
+    response = await client.post(
+        "/api/config/config_entries/flow",
+        json={"handler": DOMAIN, "entry_id": entry.entry_id},
+    )
+    reconfigure = await response.json()
+    assert reconfigure["type"] == FlowResultType.FORM.value, reconfigure
+    response = await client.post(
+        f"/api/config/config_entries/flow/{reconfigure['flow_id']}",
+        json={
+            CONF_BASE_URL: remote_tilemark.base_url,
+            CONF_API_KEY: KEY,
+            CONF_ALLOW_ALL_USERS: False,
+        },
+    )
+    result = await response.json()
+    await hass.async_block_till_done()
+    assert result["type"] == FlowResultType.ABORT.value, result
+    assert result["reason"] == "reconfigure_successful"
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.data[CONF_OWNER_USER_ID] == hass_admin_user.id
+    assert (
+        await read_only_client.get(f"/api/tilemark/state/{entry.entry_id}")
+    ).status == 403
 
 
 async def test_refresh_uses_etag_and_updates_the_page(

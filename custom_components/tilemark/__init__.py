@@ -21,6 +21,7 @@ from .const import (
 )
 from .coordinator import TileMarkCoordinator
 from .http import (
+    PANEL_JS_PATH,
     TileMarkPanelAssetView,
     TileMarkPictureView,
     TileMarkRefreshView,
@@ -30,7 +31,10 @@ from .http import (
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register HTTP views shared by all TileMark config entries."""
-    hass.http.register_view(TileMarkPanelAssetView())
+    # Reading a file from disk in the event loop triggers Home Assistant's
+    # blocking-call warning. Load the static module in the executor instead.
+    panel_body = await hass.async_add_executor_job(PANEL_JS_PATH.read_bytes)
+    hass.http.register_view(TileMarkPanelAssetView(panel_body))
     hass.http.register_view(TileMarkStateView())
     hass.http.register_view(TileMarkRefreshView())
     hass.http.register_view(TileMarkPictureView())

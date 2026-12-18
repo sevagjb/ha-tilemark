@@ -42,8 +42,17 @@ def _may_view(request: web.Request, entry: ConfigEntry) -> bool:
     if entry.data.get(CONF_ALLOW_ALL_USERS, False):
         return True
     user = request.get(KEY_HASS_USER)
+    if user is None:
+        return False
     owner = str(entry.data.get(CONF_OWNER_USER_ID) or "")
-    return bool(user is not None and owner and getattr(user, "id", None) == owner)
+    if not owner:
+        # Version 0.1.0 read the user from the config-flow context, which Home
+        # Assistant does not populate for a normal user flow. Existing entries
+        # have no owner, so locking them out would make the page unusable after
+        # upgrading. They stay readable by signed-in Home Assistant users until
+        # the entry is reconfigured (which records an owner) or recreated.
+        return True
+    return getattr(user, "id", None) == owner
 
 
 def _snapshot(
@@ -72,8 +81,8 @@ class TileMarkPanelAssetView(HomeAssistantView):
     name = "tilemark:panel_asset"
     requires_auth = False
 
-    def __init__(self) -> None:
-        self._body = PANEL_JS_PATH.read_bytes()
+    def __init__(self, body: bytes) -> None:
+        self._body = body
 
     async def get(self, request: web.Request) -> web.Response:
         return web.Response(
