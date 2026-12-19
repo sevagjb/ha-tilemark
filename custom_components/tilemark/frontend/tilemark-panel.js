@@ -5,196 +5,273 @@
  * The TileMark sync key never reaches this file: the integration's backend
  * talks to the server, and this component fetches the sanitized result from
  * Home Assistant using the signed-in user's token.
+ *
+ * The look follows the original TileMark project: the same Classic and
+ * Workshop palettes, the same side-panel/sections split, and the same
+ * Extra-small/Small/Medium/Large tile sizes.
  */
 
 const TILEMARK_ELEMENT = "tilemark-panel";
 const PAGE_SIZE = 120;
 const PICTURE_CONCURRENCY = 4;
+const PREFS_KEY = "tilemark.viewerPrefs.v1";
+
+const DEFAULT_PREFS = Object.freeze({
+  style: "classic",
+  theme: "system",
+  layout: "panel",
+  size: "m",
+  compact: false,
+  wide: false,
+});
+
+const PREF_VALUES = {
+  style: ["classic", "workshop"],
+  theme: ["system", "light", "dark"],
+  layout: ["panel", "sections"],
+  size: ["xs", "s", "m", "l"],
+};
 
 const STYLES = `
-  :host {
-    display: block;
-    height: 100%;
-    min-height: 0;
-    --tm-bg: var(--primary-background-color, #f4f6fb);
-    --tm-card: var(--card-background-color, #ffffff);
-    --tm-text: var(--primary-text-color, #1b2432);
-    --tm-muted: var(--secondary-text-color, #647084);
-    --tm-line: var(--divider-color, #e3e8ef);
-    --tm-accent: var(--primary-color, #2f7ee6);
-    --tm-danger: var(--error-color, #c43a3a);
-    --tm-warning: var(--warning-color, #bd7600);
-    --tm-radius: var(--ha-card-border-radius, 16px);
-    color-scheme: light dark;
-  }
-  @media (prefers-color-scheme: dark) {
-    :host {
-      --tm-bg: var(--primary-background-color, #0f131a);
-      --tm-card: var(--card-background-color, #171d27);
-      --tm-text: var(--primary-text-color, #eef2f8);
-      --tm-muted: var(--secondary-text-color, #a3adbd);
-      --tm-line: var(--divider-color, #2a3342);
-      --tm-danger: var(--error-color, #ff8989);
-      --tm-warning: var(--warning-color, #ffc266);
-    }
-  }
+  :host { display: block; height: 100%; min-height: 0; }
   * { box-sizing: border-box; }
-  button, input, a { font: inherit; }
-  button { color: inherit; }
   [hidden] { display: none !important; }
+  button, input, a { font: inherit; color: inherit; }
+  button { cursor: pointer; }
   .page {
-    height: 100%;
-    min-height: 100%;
-    overflow: auto;
-    color: var(--tm-text);
-    background:
-      radial-gradient(1200px 420px at 50% -260px, color-mix(in srgb, var(--tm-accent) 15%, transparent), transparent 72%),
-      var(--tm-bg);
-    font-family: var(--paper-font-body1_-_font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
+    --bg: #f3f4f7; --panel: #ffffff; --line: #dfe2e8; --text: #1b1f27; --muted: #667085;
+    --accent: #2f6fe4; --danger: #d6453d;
+    --shadow: 0 1px 2px rgba(20,25,40,.06), 0 6px 18px rgba(20,25,40,.06);
+    --on-accent: #fff; --ring: var(--accent);
+    --maxw: 1500px; --hdr: 64px;
+    color-scheme: light;
+    height: 100%; min-height: 100%; overflow: auto;
+    background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
-    scroll-behavior: smooth;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
   }
+  .page[data-theme="dark"] {
+    --bg: #14161b; --panel: #1d2028; --line: #2c313c; --text: #e8eaf0; --muted: #98a1b3;
+    --accent: #6ea0ff; --danger: #f0736b;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 22px rgba(0,0,0,.25);
+    color-scheme: dark;
+  }
+  .page[data-style="workshop"] {
+    --bg: #edebe4; --panel: #faf9f5; --line: #d9d4c7; --text: #2a2622; --muted: #6e675d;
+    --accent: #ef791b; --on-accent: #2a2622; --ring: #2cc1b2; --sel: #2cc1b2; --danger: #c8412f;
+    --shadow: 0 1px 2px rgba(60,45,25,.07), 0 6px 18px rgba(60,45,25,.07);
+    color-scheme: light;
+  }
+  .page[data-style="workshop"][data-theme="dark"] {
+    --bg: #1b1a17; --panel: #25231f; --line: #3a362f; --text: #eeeae0; --muted: #a39c8f;
+    --danger: #f0736b;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 22px rgba(0,0,0,.25);
+    color-scheme: dark;
+  }
+  .page[data-wide="true"] { --maxw: none; }
   .top {
-    position: sticky;
-    top: 0;
-    z-index: 5;
-    background: color-mix(in srgb, var(--tm-card) 90%, transparent);
-    border-bottom: 1px solid var(--tm-line);
-    -webkit-backdrop-filter: blur(18px) saturate(1.15);
-    backdrop-filter: blur(18px) saturate(1.15);
+    position: sticky; top: 0; z-index: 10;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+    padding: 12px 20px 10px;
   }
-  .top-inner { max-width: 1600px; margin: 0 auto; padding: 17px clamp(16px, 3vw, 34px) 13px; }
-  .heading-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .logo {
-    width: 42px;
-    height: 42px;
-    flex: 0 0 42px;
-    display: grid;
-    place-items: center;
-    border-radius: 13px;
-    color: #fff;
-    background: linear-gradient(145deg, color-mix(in srgb, var(--tm-accent) 82%, #ffffff), color-mix(in srgb, var(--tm-accent) 72%, #1b35a5));
-    box-shadow: 0 7px 18px color-mix(in srgb, var(--tm-accent) 27%, transparent);
-  }
-  .logo svg { width: 23px; height: 23px; display: block; }
-  .brand-copy { min-width: 0; }
-  h1 { margin: 0; font-size: 22px; line-height: 1.1; letter-spacing: -0.025em; font-weight: 760; }
-  .subtitle { margin: 4px 0 0; font-size: 12.5px; color: var(--tm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    height: 38px;
-    padding: 0 13px;
-    border-radius: 11px;
-    border: 1px solid var(--tm-line);
-    background: var(--tm-card);
-    color: var(--tm-text);
-    text-decoration: none;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: border-color .18s, background .18s, color .18s, opacity .18s;
-  }
-  .btn:hover:not(:disabled) { border-color: var(--tm-accent); color: var(--tm-accent); }
-  .btn:disabled { opacity: .48; cursor: default; }
-  .btn.primary { background: var(--tm-accent); border-color: var(--tm-accent); color: white; }
-  .btn.primary:hover { filter: brightness(1.06); color: white; }
-  .btn svg { width: 16px; height: 16px; flex: 0 0 auto; }
-  .btn.spinning svg { animation: tm-spin .9s linear infinite; }
-  .tools { margin-top: 15px; display: flex; flex-direction: column; gap: 11px; }
-  .search-wrap { position: relative; display: block; }
-  .search-wrap svg { position: absolute; left: 14px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--tm-muted); pointer-events: none; }
+  .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: var(--maxw); margin: 0 auto; }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 18px; letter-spacing: -.01em; margin-inline-end: 6px; flex: none; }
+  .brand .logo { width: 28px; height: 28px; flex: 0 0 28px; display: block; }
+  .brand .logo svg { width: 100%; height: 100%; display: block; border-radius: 7px; }
+  .brand .bname { display: flex; flex-direction: column; line-height: 1.05; min-width: 0; }
+  h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+  .subtitle { margin: 3px 0 0; font-size: 11px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+  .search-wrap { flex: 1 1 260px; min-width: 160px; max-width: 600px; position: relative; display: block; }
+  .search-wrap > svg { position: absolute; left: 12px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
   #search {
-    width: 100%;
-    height: 43px;
-    padding: 0 42px 0 42px;
-    border-radius: 13px;
-    border: 1px solid var(--tm-line);
-    outline: none;
-    background: color-mix(in srgb, var(--tm-bg) 62%, var(--tm-card));
-    color: var(--tm-text);
-    font-size: 14px;
-    transition: border-color .18s, box-shadow .18s;
+    width: 100%; height: 40px; padding: 0 40px 0 38px;
+    background: var(--panel); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; outline: none; font-size: 14px;
+    transition: border-color .12s, box-shadow .12s;
   }
-  #search::placeholder { color: var(--tm-muted); opacity: .88; }
-  #search:focus { border-color: var(--tm-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tm-accent) 17%, transparent); }
-  .key-hint { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); padding: 2px 7px; border: 1px solid var(--tm-line); border-radius: 6px; color: var(--tm-muted); font-size: 11px; line-height: 1.4; pointer-events: none; }
+  #search::placeholder { color: var(--muted); opacity: .95; }
+  #search:focus { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent); }
+  .key-hint { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font: 11.5px ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; color: var(--muted); background: var(--bg); pointer-events: none; }
   #search:focus + .key-hint, #search:not(:placeholder-shown) + .key-hint { display: none; }
-  .chips { display: flex; align-items: center; gap: 7px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
-  .chip {
-    display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto;
-    padding: 6px 11px; border-radius: 999px; border: 1px solid var(--tm-line);
-    background: transparent; color: var(--tm-muted); font-size: 12.5px; font-weight: 600;
-    cursor: pointer; white-space: nowrap; transition: background .18s, color .18s, border-color .18s;
+  .actions { display: flex; align-items: center; gap: 8px; flex: none; margin-inline-start: auto; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 40px; padding: 8px 13px; background: var(--panel); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; text-decoration: none;
+    font-size: 14px; line-height: 1.2; white-space: nowrap;
+    transition: border-color .12s, background .12s, color .12s;
   }
-  .chip:hover { color: var(--tm-text); border-color: color-mix(in srgb, var(--tm-accent) 55%, var(--tm-line)); }
-  .chip[aria-pressed="true"] { color: var(--tm-text); background: color-mix(in srgb, var(--tm-accent) 13%, var(--tm-card)); border-color: color-mix(in srgb, var(--tm-accent) 48%, var(--tm-line)); }
-  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--tm-accent)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot, var(--tm-accent)) 22%, transparent); }
-  .banner-wrap { max-width: 1600px; margin: 14px auto 0; padding: 0 clamp(16px, 3vw, 34px); }
-  .banner { display: flex; align-items: flex-start; gap: 10px; padding: 11px 13px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--tm-warning) 42%, var(--tm-line)); background: color-mix(in srgb, var(--tm-warning) 10%, var(--tm-card)); font-size: 13px; line-height: 1.45; }
-  .banner.error { border-color: color-mix(in srgb, var(--tm-danger) 42%, var(--tm-line)); background: color-mix(in srgb, var(--tm-danger) 9%, var(--tm-card)); }
-  .banner strong { font-weight: 700; }
-  .content { max-width: 1600px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 34px) 44px; }
-  .summary { min-height: 43px; padding: 17px 1px 11px; font-size: 12.5px; color: var(--tm-muted); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-  .summary strong { color: var(--tm-text); font-size: 13.5px; font-weight: 700; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 16px; align-items: stretch; }
-  .card {
-    --accent: var(--tm-accent);
-    display: flex; flex-direction: column; min-width: 0; overflow: hidden;
-    text-decoration: none; color: inherit; background: var(--tm-card);
-    border: 1px solid var(--tm-line); border-radius: var(--tm-radius);
-    box-shadow: 0 1px 1px rgb(0 0 0 / 0.02), 0 7px 22px rgb(18 35 62 / 0.035);
-    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
-  }
-  .card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 48%, var(--tm-line)); box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 11%, rgb(18 35 62 / 0.1)); }
-  .card:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 42%, transparent); outline-offset: 2px; }
-  .thumb {
-    position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden;
-    display: grid; place-items: center;
-    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 20%, var(--tm-card)), color-mix(in srgb, var(--accent) 7%, var(--tm-bg)));
-  }
-  .thumb::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 -1px 0 var(--tm-line); pointer-events: none; }
-  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; opacity: 0; transition: opacity .25s ease; }
-  .thumb.icon img { object-fit: contain; padding: 17%; }
-  .thumb img.loaded { opacity: 1; }
-  .letter { position: relative; z-index: 0; font-size: 42px; line-height: 1; font-weight: 780; color: color-mix(in srgb, var(--accent) 80%, var(--tm-text)); opacity: .85; user-select: none; }
-  .badge { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; font-size: 10.5px; line-height: 1; font-weight: 700; letter-spacing: .015em; backdrop-filter: blur(8px); }
-  .badge.pin { top: 9px; right: 9px; background: rgb(15 21 31 / 0.72); color: #ffd66b; }
-  .badge.broken { left: 9px; bottom: 9px; background: rgb(93 22 22 / 0.84); color: #ffe5e5; }
-  .body { display: flex; flex-direction: column; gap: 8px; flex: 1; padding: 13px 14px 13px; min-width: 0; }
-  .title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14.5px; line-height: 1.35; font-weight: 690; letter-spacing: -0.012em; overflow-wrap: anywhere; }
-  .excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--tm-muted); overflow-wrap: anywhere; }
-  .excerpt.note { color: color-mix(in srgb, var(--tm-text) 74%, var(--tm-muted)); }
-  .meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 3px; font-size: 11.5px; color: var(--tm-muted); min-width: 0; }
-  .host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .group-pill { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .group-pill i { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-  .more-row { display: flex; justify-content: center; padding: 25px 0 2px; }
-  .state { min-height: 42vh; display: grid; place-items: center; padding: 40px 0 15px; }
-  .state-card { max-width: 510px; text-align: center; padding: 30px 24px; }
-  .state-icon { width: 54px; height: 54px; margin: 0 auto 15px; display: grid; place-items: center; border-radius: 17px; background: color-mix(in srgb, var(--tm-accent) 13%, var(--tm-card)); color: var(--tm-accent); }
-  .state-icon svg { width: 27px; height: 27px; }
-  .state-card h2 { margin: 0 0 8px; font-size: 19px; letter-spacing: -0.02em; }
-  .state-card p { margin: 0 auto 17px; max-width: 430px; font-size: 13.5px; line-height: 1.55; color: var(--tm-muted); }
-  .spinner { width: 27px; height: 27px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--tm-accent) 20%, transparent); border-top-color: var(--tm-accent); animation: tm-spin .85s linear infinite; }
-  .empty { display: none; padding: 46px 16px 20px; text-align: center; color: var(--tm-muted); }
-  .empty h2 { margin: 0 0 7px; color: var(--tm-text); font-size: 18px; letter-spacing: -0.02em; }
-  .empty p { margin: 0; font-size: 13px; line-height: 1.5; }
-  .empty svg { width: 35px; height: 35px; opacity: .55; margin-bottom: 12px; }
+  .btn:hover:not(:disabled) { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.04); color: var(--on-accent); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn svg { width: 17px; height: 17px; flex: 0 0 auto; }
+  .btn.icon-btn { width: 40px; min-width: 40px; padding: 0; }
+  .btn.spinning svg { animation: tm-spin .9s linear infinite; }
+  .btn:focus-visible, .gitem:focus-visible, .card:focus-visible, .seg button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   @keyframes tm-spin { to { transform: rotate(360deg); } }
-  @media (max-width: 620px) {
-    .top-inner { padding-top: 13px; }
-    .logo { width: 37px; height: 37px; flex-basis: 37px; border-radius: 11px; }
-    h1 { font-size: 19px; }
-    .btn .btn-label { display: none; }
-    .btn { padding: 0 11px; }
-    .grid { gap: 13px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); }
-    .summary { padding-top: 14px; }
+  .banner-wrap { max-width: var(--maxw); margin: 12px auto 0; padding: 0 20px; }
+  .banner { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); border-radius: 10px; font-size: 13px; line-height: 1.45; color: var(--text); }
+  .banner.error { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); background: color-mix(in srgb, var(--danger) 9%, var(--panel)); }
+  .banner > span { display: inline-flex; color: var(--muted); flex: none; padding-top: 1px; }
+  .banner svg { width: 17px; height: 17px; }
+  main { max-width: var(--maxw); margin: 0 auto; padding: 18px 20px 60px; }
+  .panel-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .side { position: sticky; top: calc(var(--hdr) + 16px); max-height: calc(100vh - var(--hdr) - 36px); overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-block: 2px; padding-inline: 2px 4px; }
+  .gitem {
+    display: flex; align-items: center; gap: 9px; width: 100%;
+    padding: 8px 10px; border-radius: 9px; border: 1px solid transparent;
+    background: transparent; color: var(--text); text-align: start; font: inherit;
+    white-space: nowrap; transition: background .12s, border-color .12s;
+  }
+  .gitem:hover { background: color-mix(in srgb, var(--c, var(--accent)) 10%, transparent); }
+  .gitem.on {
+    background: color-mix(in srgb, var(--sel, var(--c, var(--accent))) 18%, var(--panel));
+    border-color: color-mix(in srgb, var(--sel, var(--c, var(--accent))) 60%, var(--line));
+    font-weight: 600; box-shadow: inset 3px 0 0 var(--c, var(--accent));
+  }
+  .gitem.child { margin-inline-start: 14px; width: calc(100% - 14px); padding-inline-start: 16px; border-radius: 0 9px 9px 0; border-inline-start: 2px solid color-mix(in srgb, var(--c, var(--muted)) 60%, var(--line)); }
+  .gitem.child.on { border-inline-start-color: var(--c, var(--line)); }
+  .gitem .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 45%, transparent); }
+  .gitem .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .gitem .n { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+  .side hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; width: auto; align-self: stretch; }
+  .panel-main { min-width: 0; }
+  .ptitle { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 1px 0 0; font-weight: 650; font-size: 17px; line-height: 1.35; }
+  .ptitle i { width: 11px; height: 11px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 45%, transparent); }
+  .ptitle .pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; text-align: left; }
+  .ptitle small { color: var(--muted); font-weight: 400; font-size: 13.5px; white-space: nowrap; flex: none; }
+  .summary { color: var(--muted); font-size: 12.5px; margin: 6px 0 12px; min-height: 0; }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card, 230px)), 1fr)); gap: 16px; }
+  .page[data-size="s"] { --card: 170px; }
+  .page[data-size="m"] { --card: 230px; }
+  .page[data-size="l"] { --card: 320px; }
+  .card {
+    position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    color: inherit; text-decoration: none; box-shadow: var(--shadow);
+    transition: transform .12s ease, border-color .12s ease;
+  }
+  .card:hover { transform: translateY(-2px); border-color: var(--c, var(--accent)); }
+  .thumb {
+    position: relative; aspect-ratio: 16 / 9; background: color-mix(in srgb, var(--c, var(--muted)) 18%, var(--panel));
+    display: grid; place-items: center; overflow: hidden; border-bottom: 1px solid var(--line);
+  }
+  .thumb > * { grid-area: 1 / 1; }
+  .thumb.image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .thumb.icon img { width: 56px; height: 56px; object-fit: contain; border-radius: 10px; position: relative; z-index: 1; }
+  .thumb img { display: block; opacity: 0; transition: opacity .2s ease; }
+  .thumb img.loaded { opacity: 1; }
+  .thumb .letter { font-size: 44px; font-weight: 700; line-height: 1; color: color-mix(in srgb, var(--c, var(--muted)) 75%, var(--text)); text-transform: uppercase; user-select: none; }
+  .body { padding: 10px 12px 12px; min-width: 0; }
+  .title { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; }
+  .title .pin { color: #f5b83d; margin-inline-end: 5px; font-weight: 500; }
+  .note { color: var(--text); font-size: 12.5px; margin-top: 3px; padding-inline-start: 8px; border-inline-start: 2px solid #f5b83d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+  .grid .note { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .desc { color: var(--muted); font-size: 12.5px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+  .meta { margin-top: 5px; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; min-width: 0; }
+  .meta .host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta .why { color: var(--danger); font-weight: 600; white-space: nowrap; flex: none; }
+  .meta .tag { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; max-width: 50%; overflow: hidden; text-overflow: ellipsis; flex: none; }
+  .meta .tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+  .list .card { flex-direction: row; align-items: stretch; }
+  .list .card:hover { transform: none; }
+  .list .thumb { flex: 0 0 150px; border-bottom: 0; border-inline-end: 1px solid var(--line); aspect-ratio: auto; }
+  .list .thumb .letter { font-size: 30px; }
+  .list .thumb img.icon { width: 40px; height: 40px; }
+  .list .body { flex: 1; padding-block: 9px; padding-inline: 14px; display: flex; flex-direction: column; justify-content: center; }
+  .list .title { -webkit-line-clamp: 1; }
+  .page[data-size="s"] .list .thumb { flex-basis: 96px; }
+  .page[data-size="l"] .list .thumb { flex-basis: 220px; }
+  .section { margin-bottom: 22px; scroll-margin-top: calc(var(--hdr) + 8px); }
+  .section.child { margin-inline-start: 12px; padding-inline-start: 14px; border-inline-start: 2px solid color-mix(in srgb, var(--c, var(--line)) 55%, var(--line)); }
+  .sec-head {
+    display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 6px;
+    margin-bottom: 12px; cursor: pointer; user-select: none;
+    border: 0; border-bottom: 2px solid color-mix(in srgb, var(--c, var(--accent)) 55%, var(--line));
+    border-radius: 6px 6px 0 0; background: transparent; color: var(--text); text-align: left; font: inherit;
+  }
+  .section.child .sec-head { border-bottom-width: 1px; margin-bottom: 10px; }
+  .sec-head:hover { background: color-mix(in srgb, var(--c, var(--accent)) 8%, transparent); }
+  .sec-head .chev { display: inline-block; width: 14px; flex: none; color: var(--muted); transition: transform .15s; }
+  .sec-head[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+  .sec-head .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 45%, transparent); }
+  .sec-head .sec-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: 16px; unicode-bidi: plaintext; text-align: left; }
+  .section.child .sec-name { font-size: 14.5px; font-weight: 600; }
+  .sec-head .n { color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
+  .section.collapsed .sec-head { margin-bottom: 0; }
+  .empty { text-align: center; color: var(--muted); padding: 70px 20px; }
+  .empty b { display: block; color: var(--text); font-size: 18px; margin-bottom: 6px; }
+  .empty p { margin: 0; font-size: 14px; }
+  .more-row { display: flex; justify-content: center; padding: 22px 0 2px; }
+  .state { min-height: 44vh; display: grid; place-items: center; padding: 30px 0 15px; }
+  .state-card { max-width: 510px; text-align: center; padding: 24px; }
+  .state-icon { width: 44px; height: 44px; margin: 0 auto 13px; display: grid; place-items: center; border-radius: 11px; color: var(--danger); background: color-mix(in srgb, var(--danger) 11%, var(--panel)); }
+  .state-icon svg { width: 23px; height: 23px; }
+  .state-card h2 { margin: 0 0 7px; font-size: 18px; font-weight: 650; }
+  .state-card p { margin: 0 auto 16px; max-width: 430px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: tm-spin .8s linear infinite; }
+  .settings-scrim { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; background: rgba(10,12,18,.32); }
+  .settings-panel { width: min(350px, 100vw); height: 100%; overflow-y: auto; background: var(--panel); color: var(--text); border-inline-start: 1px solid var(--line); box-shadow: var(--shadow); padding: 18px 20px 28px; display: flex; flex-direction: column; gap: 17px; }
+  .settings-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .settings-head h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+  .settings-head .btn { min-height: 36px; width: 36px; min-width: 36px; padding: 0; font-size: 20px; line-height: 1; }
+  .setting-row { display: flex; flex-direction: column; gap: 7px; }
+  .setting-label { color: var(--muted); font-size: 13px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 11px; }
+  .seg button { flex: 1 1 auto; border: 0; border-radius: 8px; padding: 8px 6px; background: transparent; color: var(--text); font-size: 12.5px; line-height: 1.2; white-space: nowrap; }
+  .seg button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .check-row { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; cursor: pointer; }
+  .check-row input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .settings-note { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  .page[data-compact="true"] main { padding-top: 12px; }
+  .page[data-compact="true"] .side { gap: 1px; }
+  .page[data-compact="true"] .gitem { padding-block: 4px; }
+  .page[data-compact="true"] .list { gap: 6px; }
+  .page[data-compact="true"] .grid { gap: 10px; }
+  .page[data-compact="true"] .body { padding: 7px 10px 9px; }
+  .page[data-compact="true"] .list .body { padding-block: 5px; }
+  .page[data-compact="true"] .section:not(.collapsed) .sec-head { margin-bottom: 8px; }
+  /* Extra small: the original TileMark slim list, and its dense grid of icon + title tiles. */
+  .page[data-size="xs"] :is(.list, .grid) .card { flex-direction: row; align-items: center; gap: 9px; border-radius: 9px; min-height: 42px; padding: 0 6px 0 10px; box-shadow: none; }
+  .page[data-size="xs"] :is(.list, .grid) .card:hover { transform: none; }
+  .page[data-size="xs"] :is(.list, .grid) .thumb { flex: 0 0 22px; width: 22px; height: 22px; aspect-ratio: auto; border: 0; border-radius: 6px; }
+  .page[data-size="xs"] :is(.list, .grid) .thumb.icon img { width: 22px; height: 22px; border-radius: 5px; }
+  .page[data-size="xs"] :is(.list, .grid) .thumb.image img { border-radius: 5px; }
+  .page[data-size="xs"] :is(.list, .grid) .thumb .letter { font-size: 12px; }
+  .page[data-size="xs"] :is(.list, .grid) .body { flex: 1; min-width: 0; padding: 0; display: flex; flex-direction: row; align-items: center; gap: 12px; }
+  .page[data-size="xs"] :is(.list, .grid) .title { flex: 1; min-width: 0; -webkit-line-clamp: 1; font-size: 13.5px; font-weight: 550; }
+  .page[data-size="xs"] :is(.list, .grid) .note,
+  .page[data-size="xs"] :is(.list, .grid) .desc { display: none; }
+  .page[data-size="xs"] :is(.list, .grid) .meta { margin: 0; flex: 0 1 auto; max-width: 48%; justify-content: flex-end; }
+  .page[data-size="xs"] :is(.list, .grid) .meta .tag { margin-inline-start: 6px; max-width: none; }
+  .page[data-layout="sections"][data-size="xs"] .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 6px; }
+  .page[data-compact="true"][data-size="xs"] .list { gap: 3px; }
+  .page[data-compact="true"][data-size="xs"] .grid { gap: 3px; }
+  @media (max-width: 760px) {
+    .top { padding: 10px 12px 8px; }
+    .bar { gap: 6px; row-gap: 8px; }
+    .brand { margin-inline-end: auto; }
+    .brand .subtitle { display: none; }
+    .search-wrap { order: 11; flex: 1 1 100%; max-width: none; min-width: 0; }
+    .btn-label { display: none; }
+    .btn { min-width: 40px; padding: 8px 10px; }
+    .actions { gap: 6px; margin-inline-start: 0; }
+    main { padding: 14px 12px 50px; }
+    .banner-wrap { padding: 0 12px; }
+    .panel-layout { display: block; }
+    .side { position: static; max-height: none; overflow-x: auto; flex-direction: row; gap: 6px; padding: 0 0 10px; scrollbar-width: thin; }
+    .side hr { display: none; }
+    .gitem { flex: 0 0 auto; width: auto; padding: 7px 10px; }
+    .gitem.child { margin-inline-start: 0; width: auto; padding-inline-start: 10px; border-inline-start: 0; border-radius: 9px; }
+    .gitem.on { box-shadow: none; }
+    .list .thumb { flex-basis: 104px; }
+    .grid { gap: 10px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .page { scroll-behavior: auto; }
@@ -203,13 +280,48 @@ const STYLES = `
 `;
 
 const ICONS = {
-  bookmark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.25 2.75h11.5c.69 0 1.25.56 1.25 1.25v16.3a.75.75 0 0 1-1.13.65L12 17.6l-5.87 3.35a.75.75 0 0 1-1.13-.65V4c0-.69.56-1.25 1.25-1.25Z" fill="currentColor"/></svg>',
+  logo: '<svg viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="28" fill="#2f6fe4"/><rect x="22" y="22" width="35" height="35" rx="9" fill="#fff" opacity=".55"/><rect x="63" y="22" width="35" height="35" rx="9" fill="#fff" opacity=".55"/><rect x="22" y="63" width="35" height="35" rx="9" fill="#fff" opacity=".55"/><rect x="63" y="63" width="35" height="35" rx="9" fill="#fff"/><path d="M77 57h14v26l-7-6-7 6z" fill="#f5b83d"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.5 15.5 4.2 4.2"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.4 8.2A8 8 0 1 0 20 13"/><path d="M20 4.5v4.7h-4.7"/></svg>',
   external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10.5 13.5"/><path d="M18 13.8v4.7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6h4.7"/></svg>',
   warning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5"/><path d="M12 16.4h.01"/><path d="M10.3 4.3 2.8 17.5A1.5 1.5 0 0 0 4.1 19.8h15.8a1.5 1.5 0 0 0 1.3-2.3L13.7 4.3a2 2 0 0 0-3.4 0Z"/></svg>',
-  empty: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5h14v15H5z"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.2 13.6a7.7 7.7 0 0 0 .1-1.6 7.7 7.7 0 0 0-.1-1.6l1.8-1.4-1.8-3.1-2.2.9a8 8 0 0 0-2.7-1.6L14 2.9h-4l-.3 2.3a8 8 0 0 0-2.7 1.6l-2.2-.9-1.8 3.1 1.8 1.4a7.7 7.7 0 0 0-.1 1.6 7.7 7.7 0 0 0 .1 1.6l-1.8 1.4 1.8 3.1 2.2-.9a8 8 0 0 0 2.7 1.6l.3 2.3h4l.3-2.3a8 8 0 0 0 2.7-1.6l2.2.9 1.8-3.1-1.8-1.4Z"/></svg>',
 };
+
+function segmentButtons(setting, options) {
+  return options
+    .map(([value, label, title]) => {
+      const titleAttr = title ? ` title="${title}"` : "";
+      return `<button type="button" data-setting="${setting}" data-value="${value}" aria-pressed="false"${titleAttr}>${label}</button>`;
+    })
+    .join("");
+}
+
+const SETTINGS_HTML = `
+  <div class="settings-head">
+    <h2 id="settingsTitle">Appearance and layout</h2>
+    <button class="btn icon-btn" id="settingsClose" type="button" aria-label="Close appearance and layout">×</button>
+  </div>
+  <div class="setting-row">
+    <span class="setting-label" id="labelStyle">Style</span>
+    <div class="seg" role="group" aria-labelledby="labelStyle">${segmentButtons("style", [["classic", "Classic"], ["workshop", "Workshop"]])}</div>
+  </div>
+  <div class="setting-row">
+    <span class="setting-label" id="labelTheme">Mode</span>
+    <div class="seg" role="group" aria-labelledby="labelTheme">${segmentButtons("theme", [["system", "Device"], ["light", "Light"], ["dark", "Dark"]])}</div>
+  </div>
+  <div class="setting-row">
+    <span class="setting-label" id="labelLayout">Layout</span>
+    <div class="seg" role="group" aria-labelledby="labelLayout">${segmentButtons("layout", [["panel", "Side panel"], ["sections", "Sections"]])}</div>
+  </div>
+  <div class="setting-row">
+    <span class="setting-label" id="labelSize">Tile size</span>
+    <div class="seg" role="group" aria-labelledby="labelSize">${segmentButtons("size", [["xs", "XS", "Extra small"], ["s", "S", "Small"], ["m", "M", "Medium"], ["l", "L", "Large"]])}</div>
+  </div>
+  <label class="check-row"><input type="checkbox" id="compactToggle"> Compact spacing</label>
+  <label class="check-row"><input type="checkbox" id="wideToggle"> Full width</label>
+  <p class="settings-note">Saved in this browser only. These viewer preferences do not change your TileMark server or the original TileMark page.</p>
+`;
 
 class TileMarkPanel extends HTMLElement {
   constructor() {
@@ -217,49 +329,62 @@ class TileMarkPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
-      <div class="page" id="page">
+      <div class="page" id="page" data-style="classic" data-theme="light" data-layout="panel" data-size="m" data-compact="false" data-wide="false">
         <header class="top">
-          <div class="top-inner">
-            <div class="heading-row">
-              <div class="brand">
-                <span class="logo">${ICONS.bookmark}</span>
-                <div class="brand-copy">
-                  <h1>TileMark</h1>
-                  <p class="subtitle" id="subtitle">Your links, from your server</p>
-                </div>
-              </div>
-              <div class="actions">
-                <button class="btn" id="refreshBtn" type="button" disabled aria-label="Refresh from your TileMark server" title="Refresh from your TileMark server">
-                  ${ICONS.refresh}<span class="btn-label">Refresh</span>
-                </button>
-                <a class="btn primary" id="serverLink" hidden target="_blank" rel="noopener noreferrer" aria-label="Open the TileMark server to add or edit links" title="Open the original TileMark server to add or edit links">
-                  ${ICONS.external}<span class="btn-label">Open server</span>
-                </a>
+          <div class="bar">
+            <div class="brand">
+              <span class="logo">${ICONS.logo}</span>
+              <div class="bname">
+                <h1>TileMark</h1>
+                <p class="subtitle" id="subtitle">Read-only view</p>
               </div>
             </div>
-            <div class="tools" id="tools" hidden>
-              <label class="search-wrap">
-                <span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Search links</span>
-                ${ICONS.search}
-                <input id="search" type="search" placeholder="Search links, notes and sites" autocomplete="off" spellcheck="false">
-                <kbd class="key-hint" aria-hidden="true">/</kbd>
-              </label>
-              <div class="chips" id="chips" role="group" aria-label="Filter by group"></div>
+            <label class="search-wrap" id="searchWrap" hidden>
+              <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Search links</span>
+              ${ICONS.search}
+              <input id="search" type="search" placeholder="Search links, notes and sites" autocomplete="off" spellcheck="false">
+              <kbd class="key-hint" aria-hidden="true">/</kbd>
+            </label>
+            <div class="actions">
+              <button class="btn" id="refreshBtn" type="button" disabled aria-label="Refresh from your TileMark server" title="Refresh from your TileMark server">
+                ${ICONS.refresh}<span class="btn-label">Refresh</span>
+              </button>
+              <a class="btn primary" id="serverLink" hidden target="_blank" rel="noopener noreferrer" aria-label="Open the TileMark server to add or edit links" title="Open the original TileMark server to add or edit links">
+                ${ICONS.external}<span class="btn-label">Open server</span>
+              </a>
+              <button class="btn icon-btn" id="settingsBtn" type="button" hidden aria-label="Appearance and layout" aria-expanded="false" title="Appearance and layout">
+                ${ICONS.settings}
+              </button>
             </div>
           </div>
         </header>
         <div class="banner-wrap" id="bannerWrap" hidden></div>
-        <main class="content">
+        <main>
           <div class="state" id="state" role="status" aria-live="polite"></div>
           <section id="library" hidden aria-label="TileMark links">
-            <div class="summary" id="summary" aria-live="polite"></div>
-            <div class="grid" id="grid"></div>
-            <div class="empty" id="empty"></div>
+            <div class="panel-layout" id="panelLayout">
+              <nav class="side" id="side" aria-label="Groups and collections"></nav>
+              <div class="panel-main">
+                <div class="ptitle" id="ptitle"><i id="ptitleDot"></i><span class="pn" id="ptitleName"></span><small id="ptitleCount"></small></div>
+                <div class="summary" id="panelSummary" aria-live="polite"></div>
+                <div class="list" id="listGrid"></div>
+              </div>
+            </div>
+            <div class="sections-view" id="sectionsView" hidden>
+              <div class="summary" id="sectionsSummary" aria-live="polite"></div>
+              <div id="sectionsList"></div>
+            </div>
+            <div class="empty" id="empty" hidden></div>
             <div class="more-row" id="moreRow" hidden>
               <button class="btn" id="moreBtn" type="button"></button>
             </div>
           </section>
         </main>
+        <div class="settings-scrim" id="settingsScrim" hidden>
+          <aside class="settings-panel" id="settingsPanel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+            ${SETTINGS_HTML}
+          </aside>
+        </div>
       </div>
     `;
 
@@ -267,17 +392,31 @@ class TileMarkPanel extends HTMLElement {
     this._subtitle = this.shadowRoot.getElementById("subtitle");
     this._refreshBtn = this.shadowRoot.getElementById("refreshBtn");
     this._serverLink = this.shadowRoot.getElementById("serverLink");
-    this._tools = this.shadowRoot.getElementById("tools");
+    this._settingsBtn = this.shadowRoot.getElementById("settingsBtn");
+    this._searchWrap = this.shadowRoot.getElementById("searchWrap");
     this._search = this.shadowRoot.getElementById("search");
-    this._chips = this.shadowRoot.getElementById("chips");
     this._bannerWrap = this.shadowRoot.getElementById("bannerWrap");
     this._state = this.shadowRoot.getElementById("state");
     this._library = this.shadowRoot.getElementById("library");
-    this._summary = this.shadowRoot.getElementById("summary");
-    this._grid = this.shadowRoot.getElementById("grid");
+    this._panelLayout = this.shadowRoot.getElementById("panelLayout");
+    this._side = this.shadowRoot.getElementById("side");
+    this._ptitle = this.shadowRoot.getElementById("ptitle");
+    this._ptitleDot = this.shadowRoot.getElementById("ptitleDot");
+    this._ptitleName = this.shadowRoot.getElementById("ptitleName");
+    this._ptitleCount = this.shadowRoot.getElementById("ptitleCount");
+    this._panelSummary = this.shadowRoot.getElementById("panelSummary");
+    this._listGrid = this.shadowRoot.getElementById("listGrid");
+    this._sectionsView = this.shadowRoot.getElementById("sectionsView");
+    this._sectionsSummary = this.shadowRoot.getElementById("sectionsSummary");
+    this._sectionsList = this.shadowRoot.getElementById("sectionsList");
     this._empty = this.shadowRoot.getElementById("empty");
     this._moreRow = this.shadowRoot.getElementById("moreRow");
     this._moreBtn = this.shadowRoot.getElementById("moreBtn");
+    this._settingsScrim = this.shadowRoot.getElementById("settingsScrim");
+    this._settingsPanel = this.shadowRoot.getElementById("settingsPanel");
+    this._settingsClose = this.shadowRoot.getElementById("settingsClose");
+    this._compactToggle = this.shadowRoot.getElementById("compactToggle");
+    this._wideToggle = this.shadowRoot.getElementById("wideToggle");
 
     this._entryId = null;
     this._hass = null;
@@ -294,23 +433,28 @@ class TileMarkPanel extends HTMLElement {
     this._groupsById = new Map();
     this._groupOrder = [];
     this._searchText = new Map();
-    this._visibleLinks = [];
+    this._collapsedGroups = new Set();
+    this._prefs = this._loadPreferences();
+    this._mediaQuery = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
     this._pictureUrls = new Map();
     this._pictureRequests = new Map();
     this._pictureQueue = [];
     this._activePictures = 0;
     this._pictureGeneration = 0;
     this._imageObserver = null;
+    this._onColorSchemeChange = () => {
+      if (this._prefs.theme === "system") this._applyPreferences();
+    };
     this._onKeydown = (event) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-      // Events crossing a shadow boundary are retargeted to the host at window
-      // level. Use the original target so typing "/" or Escape inside the
-      // search field behaves like a normal input.
       const path = typeof event.composedPath === "function" ? event.composedPath() : [];
       const target = path[0] || event.target;
       const tag = target && target.tagName ? target.tagName.toLowerCase() : "";
       const typing = tag === "input" || tag === "textarea" || tag === "select" || (target && target.isContentEditable);
-      if (event.key === "/" && !typing && this._data) {
+      if (event.key === "Escape" && !this._settingsScrim.hidden) {
+        event.preventDefault();
+        this._closeSettings();
+      } else if (event.key === "/" && !typing && this._data) {
         event.preventDefault();
         this._search.focus();
         this._search.select();
@@ -324,16 +468,55 @@ class TileMarkPanel extends HTMLElement {
     this._search.addEventListener("input", () => this._onSearch());
     this._moreBtn.addEventListener("click", () => {
       this._limit += PAGE_SIZE;
-      this._renderList();
+      this._renderLibrary();
     });
-    this._chips.addEventListener("click", (event) => {
-      const button = event.target.closest ? event.target.closest("button[data-group]") : null;
+    this._side.addEventListener("click", (event) => {
+      const button = event.target.closest ? event.target.closest("button[data-view]") : null;
       if (!button) return;
-      this._groupFilter = button.dataset.group;
+      this._groupFilter = button.dataset.view;
       this._limit = PAGE_SIZE;
-      this._renderChips();
-      this._renderList();
+      this._renderLibrary();
     });
+    this._sectionsList.addEventListener("click", (event) => {
+      const button = event.target.closest ? event.target.closest("button[data-section]") : null;
+      if (!button || this._query.trim()) return;
+      const key = button.dataset.section;
+      if (this._collapsedGroups.has(key)) this._collapsedGroups.delete(key);
+      else this._collapsedGroups.add(key);
+      this._renderSections();
+    });
+    this._settingsBtn.addEventListener("click", () => this._openSettings());
+    this._settingsClose.addEventListener("click", () => this._closeSettings());
+    this._settingsScrim.addEventListener("click", (event) => {
+      if (event.target === this._settingsScrim) this._closeSettings();
+    });
+    this._settingsPanel.addEventListener("click", (event) => {
+      const button = event.target.closest ? event.target.closest("button[data-setting]") : null;
+      if (!button) return;
+      const setting = button.dataset.setting;
+      if (!PREF_VALUES[setting] || !PREF_VALUES[setting].includes(button.dataset.value)) return;
+      this._prefs[setting] = button.dataset.value;
+      this._savePreferences();
+      this._applyPreferences();
+      this._renderSettingsState();
+      if (setting === "layout" || setting === "size") {
+        this._limit = PAGE_SIZE;
+        this._renderLibrary();
+      }
+    });
+    this._compactToggle.addEventListener("change", () => {
+      this._prefs.compact = this._compactToggle.checked;
+      this._savePreferences();
+      this._applyPreferences();
+    });
+    this._wideToggle.addEventListener("change", () => {
+      this._prefs.wide = this._wideToggle.checked;
+      this._savePreferences();
+      this._applyPreferences();
+    });
+
+    this._applyPreferences();
+    this._renderSettingsState();
     this._renderChrome();
     this._renderState("loading");
   }
@@ -359,6 +542,7 @@ class TileMarkPanel extends HTMLElement {
       this._query = "";
       this._groupFilter = "all";
       this._limit = PAGE_SIZE;
+      this._collapsedGroups.clear();
       if (this._search) this._search.value = "";
       this._resetPictures();
       this._renderState("loading");
@@ -377,9 +561,13 @@ class TileMarkPanel extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener("keydown", this._onKeydown);
+    if (this._mediaQuery) {
+      if (typeof this._mediaQuery.addEventListener === "function") this._mediaQuery.addEventListener("change", this._onColorSchemeChange);
+      else if (typeof this._mediaQuery.addListener === "function") this._mediaQuery.addListener(this._onColorSchemeChange);
+    }
     if (this._wasDisconnected) {
       this._wasDisconnected = false;
-      if (this._data) this._renderList();
+      if (this._data) this._renderLibrary();
     }
     this._maybeLoad();
   }
@@ -387,10 +575,73 @@ class TileMarkPanel extends HTMLElement {
   disconnectedCallback() {
     this._wasDisconnected = true;
     window.removeEventListener("keydown", this._onKeydown);
+    if (this._mediaQuery) {
+      if (typeof this._mediaQuery.removeEventListener === "function") this._mediaQuery.removeEventListener("change", this._onColorSchemeChange);
+      else if (typeof this._mediaQuery.removeListener === "function") this._mediaQuery.removeListener(this._onColorSchemeChange);
+    }
     if (this._imageObserver) {
       this._imageObserver.disconnect();
       this._imageObserver = null;
     }
+  }
+
+  _loadPreferences() {
+    const prefs = { ...DEFAULT_PREFS };
+    try {
+      const raw = JSON.parse(window.localStorage.getItem(PREFS_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        for (const key of Object.keys(PREF_VALUES)) {
+          if (typeof raw[key] === "string" && PREF_VALUES[key].includes(raw[key])) prefs[key] = raw[key];
+        }
+        if (typeof raw.compact === "boolean") prefs.compact = raw.compact;
+        if (typeof raw.wide === "boolean") prefs.wide = raw.wide;
+      }
+    } catch (_) {
+      // Private mode, blocked storage or malformed JSON: use the defaults.
+    }
+    return prefs;
+  }
+
+  _savePreferences() {
+    try {
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify(this._prefs));
+    } catch (_) {
+      // The page still works for this view even when storage is unavailable.
+    }
+  }
+
+  _applyPreferences() {
+    const p = this._prefs;
+    const dark = p.theme === "dark" || (p.theme === "system" && !!(this._mediaQuery && this._mediaQuery.matches));
+    this._page.dataset.style = p.style;
+    this._page.dataset.theme = dark ? "dark" : "light";
+    this._page.dataset.layout = p.layout;
+    this._page.dataset.size = p.size;
+    this._page.dataset.compact = p.compact ? "true" : "false";
+    this._page.dataset.wide = p.wide ? "true" : "false";
+  }
+
+  _renderSettingsState() {
+    for (const button of this._settingsPanel.querySelectorAll("button[data-setting]")) {
+      button.setAttribute("aria-pressed", String(this._prefs[button.dataset.setting] === button.dataset.value));
+    }
+    this._compactToggle.checked = Boolean(this._prefs.compact);
+    this._wideToggle.checked = Boolean(this._prefs.wide);
+  }
+
+  _openSettings() {
+    if (!this._data) return;
+    this._settingsScrim.hidden = false;
+    this._settingsBtn.setAttribute("aria-expanded", "true");
+    this._renderSettingsState();
+    this._settingsClose.focus();
+  }
+
+  _closeSettings() {
+    if (this._settingsScrim.hidden) return;
+    this._settingsScrim.hidden = true;
+    this._settingsBtn.setAttribute("aria-expanded", "false");
+    this._settingsBtn.focus();
   }
 
   _maybeLoad() {
@@ -449,8 +700,7 @@ class TileMarkPanel extends HTMLElement {
       this._renderChrome();
       this._renderState(null);
       this._renderBanner();
-      this._renderChips();
-      this._renderList();
+      this._renderLibrary();
     } catch (error) {
       if (this._data) {
         this._notice = { kind: "error", text: this._describeError(error, true) };
@@ -503,7 +753,6 @@ class TileMarkPanel extends HTMLElement {
     }
     this._state.hidden = false;
     this._library.hidden = true;
-    this._tools.hidden = true;
     if (kind === "loading") {
       const spinner = document.createElement("div");
       spinner.className = "spinner";
@@ -546,16 +795,17 @@ class TileMarkPanel extends HTMLElement {
     this._refreshBtn.disabled = !data || this._busy;
     this._refreshBtn.hidden = !data;
     this._serverLink.hidden = !data;
-    this._tools.hidden = !data;
+    this._searchWrap.hidden = !data;
+    this._settingsBtn.hidden = !data;
     if (!data) {
-      this._subtitle.textContent = "Your links, from your server";
+      this._subtitle.textContent = "Read-only view";
       this._serverLink.removeAttribute("href");
+      this._settingsBtn.setAttribute("aria-expanded", "false");
       return;
     }
-    this._subtitle.textContent = `Read-only view · @${data.username}`;
-    if (this._safeHttpUrl(data.server_url)) {
-      this._serverLink.href = data.server_url;
-    } else {
+    this._subtitle.textContent = `Read-only · @${data.username}`;
+    if (this._safeHttpUrl(data.server_url)) this._serverLink.href = data.server_url;
+    else {
       this._serverLink.hidden = true;
       this._serverLink.removeAttribute("href");
     }
@@ -565,11 +815,9 @@ class TileMarkPanel extends HTMLElement {
     this._refreshBtn.classList.toggle("spinning", refreshing);
     this._refreshBtn.disabled = refreshing || !this._data;
     this._refreshBtn.setAttribute("aria-busy", refreshing ? "true" : "false");
-    if (refreshing && this._data) {
-      this._refreshBtn.title = "Refreshing from your TileMark server…";
-    } else {
-      this._refreshBtn.title = "Refresh from your TileMark server";
-    }
+    this._refreshBtn.title = refreshing && this._data
+      ? "Refreshing from your TileMark server…"
+      : "Refresh from your TileMark server";
   }
 
   _prepareData() {
@@ -579,16 +827,14 @@ class TileMarkPanel extends HTMLElement {
     for (const group of groups) this._groupsById.set(group.id, group);
 
     const ordered = [];
-    const rootGroups = groups.filter((group) => !group.parent_id || !this._groupsById.has(group.parent_id));
-    for (const root of rootGroups) {
+    const roots = groups.filter((group) => !group.parent_id || !this._groupsById.has(group.parent_id));
+    for (const root of roots) {
       ordered.push(root);
       const children = groups
         .filter((group) => group.parent_id === root.id)
         .sort((a, b) => (a.position - b.position) || (a.id - b.id));
       ordered.push(...children);
     }
-    // Any unexpected remaining group (for example from a nonstandard server)
-    // still gets a chip and remains reachable.
     for (const group of groups) if (!ordered.includes(group)) ordered.push(group);
     this._groupOrder = ordered;
     for (const group of groups) group._path = this._groupPath(group.id);
@@ -606,9 +852,10 @@ class TileMarkPanel extends HTMLElement {
       ].join("\n").toLocaleLowerCase();
       this._searchText.set(link.id, haystack);
     }
-    const groupStillExists = this._groupFilter === "all" || this._groupFilter === "ungrouped" ||
-      (this._groupFilter !== "all" && this._groupsById.has(Number(this._groupFilter)));
-    if (!groupStillExists) this._groupFilter = "all";
+    const validFilter = this._groupFilter === "all" ||
+      ["favorites", "broken", "ungrouped"].includes(this._groupFilter) ||
+      this._groupsById.has(Number(this._groupFilter));
+    if (!validFilter) this._groupFilter = "all";
   }
 
   _groupPath(groupId) {
@@ -619,151 +866,306 @@ class TileMarkPanel extends HTMLElement {
   }
 
   _groupColor(group) {
-    if (!group) return "#4c8bf5";
+    if (!group) return "#7d8590";
     if (group.color) return group.color;
     if (group.parent_id) {
       const parent = this._groupsById.get(group.parent_id);
       if (parent && parent.color) return parent.color;
     }
-    return "#4c8bf5";
+    return "#7d8590";
   }
 
-  _renderChips() {
-    const data = this._data;
-    this._chips.replaceChildren();
-    if (!data) return;
-    const addChip = (value, label, color) => {
+  _linkInGroup(link, groupId) {
+    if (link.group_id === groupId) return true;
+    const group = link.group_id != null ? this._groupsById.get(link.group_id) : null;
+    return Boolean(group && group.parent_id === groupId);
+  }
+
+  _viewLinks(view) {
+    const links = this._data ? this._data.links : [];
+    if (view === "favorites") return links.filter((link) => link.pinned);
+    if (view === "broken") return links.filter((link) => link.broken);
+    if (view === "ungrouped") return links.filter((link) => link.group_id == null);
+    const gid = view === "all" ? null : Number(view);
+    if (gid != null) return links.filter((link) => this._linkInGroup(link, gid));
+    return links;
+  }
+
+  _viewInfo(view) {
+    if (view === "favorites") return { name: "Favourites", color: "#f5b83d" };
+    if (view === "broken") return { name: "Broken links", color: "var(--danger)" };
+    if (view === "ungrouped") return { name: "Ungrouped", color: "var(--muted)" };
+    if (view === "all") return { name: "All links", color: "var(--muted)" };
+    const group = this._groupsById.get(Number(view));
+    return group
+      ? { name: group._path, color: this._groupColor(group) }
+      : { name: "All links", color: "var(--muted)" };
+  }
+
+  _matchesQuery(link) {
+    const query = this._query.trim().toLocaleLowerCase();
+    if (!query) return true;
+    const haystack = this._searchText.get(link.id) || "";
+    for (const term of query.split(/\s+/).filter(Boolean)) {
+      if (!haystack.includes(term)) return false;
+    }
+    return true;
+  }
+
+  _sortLinks(links) {
+    return links
+      .slice()
+      .sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (a.position - b.position) || (a.id - b.id));
+  }
+
+  _filteredLinks(view = this._groupFilter) {
+    return this._sortLinks(this._viewLinks(view).filter((link) => this._matchesQuery(link)));
+  }
+
+  _renderSidebar() {
+    const side = this._side;
+    side.replaceChildren();
+    const addView = (view, label, color, isChild = false) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "chip";
-      button.dataset.group = value;
-      button.setAttribute("aria-pressed", this._groupFilter === value ? "true" : "false");
-      if (color) {
-        const dot = document.createElement("span");
-        dot.className = "dot";
-        dot.style.setProperty("--dot", color);
-        button.append(dot);
+      button.className = "gitem" + (isChild ? " child" : "");
+      button.dataset.view = view;
+      button.style.setProperty("--c", color);
+      if (this._groupFilter === view) {
+        button.classList.add("on");
+        button.setAttribute("aria-current", "page");
       }
-      const text = document.createElement("span");
-      text.textContent = label;
-      button.append(text);
-      this._chips.append(button);
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      const name = document.createElement("span");
+      name.className = "gname";
+      name.textContent = label;
+      const count = document.createElement("span");
+      count.className = "n";
+      count.textContent = String(this._viewLinks(view).length);
+      button.append(dot, name, count);
+      side.append(button);
     };
-    addChip("all", "All links");
+
     for (const group of this._groupOrder) {
-      addChip(String(group.id), group._path || "Group", this._groupColor(group));
+      // Subgroups sit under their parent's coloured rail, as in TileMark's
+      // original side panel, so their own short name is enough there.
+      addView(String(group.id), group.parent_id ? group.name : (group._path || "Group"), this._groupColor(group), Boolean(group.parent_id));
     }
-    if (data.links.some((link) => link.group_id == null)) addChip("ungrouped", "Unsorted");
+    if (this._data.links.some((link) => link.group_id == null)) {
+      addView("ungrouped", "Ungrouped", "var(--muted)");
+    }
+    const separator = document.createElement("hr");
+    separator.setAttribute("aria-hidden", "true");
+    side.append(separator);
+    if (this._viewLinks("broken").length) addView("broken", "Broken links", "var(--danger)");
+    if (this._viewLinks("favorites").length) addView("favorites", "Favourites", "#f5b83d");
+    addView("all", "All links", "var(--muted)");
   }
 
-  _filteredLinks() {
-    const data = this._data;
-    if (!data) return [];
-    const query = this._query.trim().toLocaleLowerCase();
-    const terms = query ? query.split(/\s+/).filter(Boolean) : [];
-    const groupId = this._groupFilter === "all" || this._groupFilter === "ungrouped" ? null : Number(this._groupFilter);
-    const filtered = data.links.filter((link) => {
-      if (this._groupFilter === "ungrouped") {
-        if (link.group_id != null) return false;
-      } else if (groupId != null) {
-        if (link.group_id !== groupId) {
-          const linkGroup = link.group_id != null ? this._groupsById.get(link.group_id) : null;
-          if (!linkGroup || linkGroup.parent_id !== groupId) return false;
+  _resetImageObserver() {
+    if (this._imageObserver) {
+      this._imageObserver.disconnect();
+      this._imageObserver = null;
+    }
+    if (!("IntersectionObserver" in window)) return;
+    this._imageObserver = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        if (this._imageObserver) this._imageObserver.unobserve(entry.target);
+        this._attachPicture(entry.target);
+      }
+    }, { root: this._page, rootMargin: "350px 0px", threshold: 0.01 });
+  }
+
+  _observeImages(container) {
+    for (const image of container.querySelectorAll("img[data-thumb]")) this._observeImage(image);
+  }
+
+  _renderLibrary() {
+    if (!this._data) return;
+    this._library.hidden = false;
+    const sections = this._prefs.layout === "sections";
+    this._panelLayout.hidden = sections;
+    this._sectionsView.hidden = !sections;
+    this._resetImageObserver();
+    if (sections) {
+      // Drop the hidden view's links so there is only one set of cards in the
+      // DOM (important for accessibility, memory use and predictable tests).
+      this._listGrid.replaceChildren();
+      this._renderSections();
+    } else {
+      this._sectionsList.replaceChildren();
+      this._renderPanel();
+    }
+  }
+
+  _setSummary(element, text) {
+    element.textContent = text;
+    element.hidden = !text;
+  }
+
+  _renderEmpty(total, heading, text) {
+    this._empty.replaceChildren();
+    if (total > 0) {
+      this._empty.hidden = true;
+      return;
+    }
+    this._empty.hidden = false;
+    const title = document.createElement("b");
+    title.textContent = heading;
+    const detail = document.createElement("p");
+    detail.textContent = text;
+    this._empty.append(title, detail);
+  }
+
+  _renderMore(remaining) {
+    this._moreRow.hidden = remaining <= 0;
+    if (remaining > 0) this._moreBtn.textContent = `Show ${Math.min(PAGE_SIZE, remaining)} more`;
+  }
+
+  _renderPanel() {
+    this._renderSidebar();
+    const info = this._viewInfo(this._groupFilter);
+    const total = this._filteredLinks().length;
+    this._ptitle.style.setProperty("--c", info.color);
+    this._ptitleDot.style.background = info.color;
+    this._ptitleName.textContent = info.name;
+    this._ptitleCount.textContent = `${total} link${total === 1 ? "" : "s"}`;
+
+    const updated = this._data.updated_at ? `Updated ${this._formatUpdated(this._data.updated_at)}` : "";
+    const query = this._query.trim();
+    let summaryText = updated;
+    if (query) summaryText = `${total} result${total === 1 ? "" : "s"} for “${query}”${updated ? ` · ${updated}` : ""}`;
+    this._setSummary(this._panelSummary, summaryText);
+
+    const shown = this._filteredLinks().slice(0, this._limit);
+    this._listGrid.replaceChildren();
+    const fragment = document.createDocumentFragment();
+    for (const link of shown) fragment.append(this._card(link));
+    this._listGrid.append(fragment);
+    this._listGrid.hidden = total === 0;
+    this._observeImages(this._listGrid);
+
+    if (total === 0) {
+      if (query) this._renderEmpty(total, "No links match your search", "Try a different word, or clear the search with Escape.");
+      else if (this._groupFilter === "favorites") this._renderEmpty(total, "No favourites yet", "Mark a link as a favourite on your TileMark server and it will appear here.");
+      else if (this._groupFilter === "broken") this._renderEmpty(total, "No broken links", "Every link in this library was reachable at the last check.");
+      else if (this._groupFilter === "ungrouped") this._renderEmpty(total, "No ungrouped links", "Every link belongs to a group.");
+      else if (this._groupFilter !== "all") this._renderEmpty(total, "No links in this group", "Pick another group, or switch back to All links.");
+      else this._renderEmpty(total, "No links yet", "Add some links on your TileMark server. They will appear here after the next refresh.");
+    } else {
+      this._renderEmpty(total, "", "");
+    }
+    this._renderMore(total - shown.length);
+  }
+
+  _sectionSections() {
+    const sections = [];
+    const roots = this._groupOrder.filter((group) => !group.parent_id || !this._groupsById.has(group.parent_id));
+    const ownLinks = (gid) => this._sortLinks(
+      this._data.links.filter((link) => link.group_id === gid && this._matchesQuery(link))
+    );
+    for (const root of roots) {
+      const rootKey = `g${root.id}`;
+      const rootLinks = ownLinks(root.id);
+      const children = [];
+      for (const child of this._groupOrder.filter((group) => group.parent_id === root.id)) {
+        const links = ownLinks(child.id);
+        if (links.length) {
+          children.push({ key: `g${child.id}`, group: child, links, count: links.length, child: true, parentKey: rootKey });
         }
       }
-      if (terms.length) {
-        const haystack = this._searchText.get(link.id) || "";
-        for (const term of terms) if (!haystack.includes(term)) return false;
+      // A parent with links only in subgroups still gets its header and rail,
+      // exactly as in TileMark's Sections layout and its automatic link count.
+      if (rootLinks.length || children.length) {
+        sections.push({
+          key: rootKey,
+          group: root,
+          links: rootLinks,
+          count: rootLinks.length + children.reduce((sum, section) => sum + section.links.length, 0),
+          child: false,
+        });
+        sections.push(...children);
       }
-      return true;
-    });
-    filtered.sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (a.position - b.position) || (a.id - b.id));
-    return filtered;
+    }
+    const ungrouped = this._sortLinks(this._data.links.filter((link) => link.group_id == null && this._matchesQuery(link)));
+    if (ungrouped.length) {
+      sections.push({ key: "ungrouped", group: { name: "Ungrouped", _path: "Ungrouped" }, links: ungrouped, count: ungrouped.length, child: false, color: "var(--muted)" });
+    }
+    return sections;
+  }
+
+  _renderSections() {
+    this._resetImageObserver();
+    const sections = this._sectionSections();
+    const query = this._query.trim();
+    const total = sections.reduce((sum, section) => sum + section.links.length, 0);
+    const updated = this._data.updated_at ? `Updated ${this._formatUpdated(this._data.updated_at)}` : "";
+    let summaryText = `${total} link${total === 1 ? "" : "s"}${updated ? ` · ${updated}` : ""}`;
+    if (query) summaryText = `${total} result${total === 1 ? "" : "s"} for “${query}”${updated ? ` · ${updated}` : ""}`;
+    this._setSummary(this._sectionsSummary, summaryText);
+
+    const container = this._sectionsList;
+    container.replaceChildren();
+    let remaining = this._limit;
+    let rendered = 0;
+    let eligible = 0;
+    for (const section of sections) {
+      if (section.parentKey && !query && this._collapsedGroups.has(section.parentKey)) continue;
+      if (query || !this._collapsedGroups.has(section.key)) eligible += section.links.length;
+    }
+    for (const section of sections) {
+      // Collapsing a parent section hides its subgroups too, as in TileMark.
+      if (section.parentKey && !query && this._collapsedGroups.has(section.parentKey)) continue;
+      const open = Boolean(query) || !this._collapsedGroups.has(section.key);
+      if (open && remaining <= 0) break;
+      const color = section.color || this._groupColor(section.group);
+      const element = document.createElement("section");
+      element.className = "section" + (section.child ? " child" : "");
+      if (!open) element.classList.add("collapsed");
+      element.style.setProperty("--c", color);
+      const header = document.createElement("button");
+      header.type = "button";
+      header.className = "sec-head";
+      header.dataset.section = section.key;
+      header.setAttribute("aria-expanded", String(open));
+      const chevron = document.createElement("span");
+      chevron.className = "chev";
+      chevron.setAttribute("aria-hidden", "true");
+      chevron.textContent = "▾";
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      const name = document.createElement("span");
+      name.className = "sec-name";
+      name.textContent = section.group.name;
+      const count = document.createElement("span");
+      count.className = "n";
+      count.textContent = String(section.count ?? section.links.length);
+      header.append(chevron, dot, name, count);
+      element.append(header);
+      if (open) {
+        const slice = section.links.slice(0, remaining);
+        remaining -= slice.length;
+        rendered += slice.length;
+        if (slice.length) {
+          const grid = document.createElement("div");
+          grid.className = "grid";
+          for (const link of slice) grid.append(this._card(link));
+          element.append(grid);
+        }
+      }
+      container.append(element);
+    }
+    this._observeImages(container);
+    this._renderEmpty(total, query ? "No links match your search" : "No links yet", query ? "Try a different word, or clear the search with Escape." : "Add some links on your TileMark server. They will appear here after the next refresh.");
+    this._renderMore(eligible - rendered);
   }
 
   _onSearch() {
     this._query = this._search.value || "";
     this._limit = PAGE_SIZE;
-    this._renderList();
-  }
-
-  _renderList() {
-    if (!this._data) return;
-    this._library.hidden = false;
-    this._tools.hidden = false;
-    this._visibleLinks = this._filteredLinks();
-    if (this._imageObserver) {
-      this._imageObserver.disconnect();
-      this._imageObserver = null;
-    }
-    if ("IntersectionObserver" in window) {
-      this._imageObserver = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          this._imageObserver.unobserve(entry.target);
-          this._attachPicture(entry.target);
-        }
-      }, { root: this._page, rootMargin: "350px 0px", threshold: 0.01 });
-    }
-
-    const total = this._visibleLinks.length;
-    const shown = this._visibleLinks.slice(0, this._limit);
-    this._grid.replaceChildren();
-    const fragment = document.createDocumentFragment();
-    for (const link of shown) fragment.append(this._card(link));
-    this._grid.append(fragment);
-    for (const image of this._grid.querySelectorAll("img[data-thumb]")) {
-      this._observeImage(image);
-    }
-
-    const group = this._groupFilter !== "all" && this._groupFilter !== "ungrouped" ? this._groupsById.get(Number(this._groupFilter)) : null;
-    let countText = `${total} link${total === 1 ? "" : "s"}`;
-    if (this._query.trim()) {
-      countText = `${total} result${total === 1 ? "" : "s"} for “${this._query.trim()}”`;
-    } else if (this._groupFilter === "ungrouped") {
-      countText = `${total} unsorted link${total === 1 ? "" : "s"}`;
-    } else if (group) {
-      countText = `${group._path} · ${total} link${total === 1 ? "" : "s"}`;
-    }
-    const strong = document.createElement("strong");
-    strong.textContent = countText;
-    this._summary.replaceChildren(strong);
-    if (shown.length < total) {
-      const shownSpan = document.createElement("span");
-      shownSpan.textContent = `Showing ${shown.length} of ${total}`;
-      this._summary.append(shownSpan);
-    }
-    if (this._data.updated_at) {
-      const updated = document.createElement("span");
-      updated.textContent = `· Updated ${this._formatUpdated(this._data.updated_at)}`;
-      this._summary.append(updated);
-    }
-
-    const hasResults = total > 0;
-    this._grid.hidden = !hasResults;
-    this._empty.style.display = hasResults ? "none" : "block";
-    if (!hasResults) {
-      this._empty.replaceChildren();
-      const icon = document.createElement("div");
-      icon.innerHTML = ICONS.empty;
-      const heading = document.createElement("h2");
-      const text = document.createElement("p");
-      if (this._query.trim()) {
-        heading.textContent = "No links match your search";
-        text.textContent = "Try a different word, or clear the search with Escape.";
-      } else if (this._groupFilter !== "all") {
-        heading.textContent = "No links in this group";
-        text.textContent = "Pick another group, or switch back to All links.";
-      } else {
-        heading.textContent = "No links yet";
-        text.textContent = "Add some links on your TileMark server. They will appear here after the next refresh.";
-      }
-      this._empty.append(icon, heading, text);
-    }
-    this._moreRow.hidden = shown.length >= total;
-    if (shown.length < total) {
-      this._moreBtn.textContent = `Show ${Math.min(PAGE_SIZE, total - shown.length)} more`;
-    }
+    this._renderLibrary();
   }
 
   _card(link) {
@@ -776,7 +1178,7 @@ class TileMarkPanel extends HTMLElement {
     card.target = "_blank";
     card.rel = "noopener noreferrer";
     card.title = link.description || link.url;
-    card.style.setProperty("--accent", accent);
+    card.style.setProperty("--c", accent);
 
     const thumb = document.createElement("div");
     thumb.className = `thumb ${link.thumb_kind === "image" ? "image" : "icon"}`;
@@ -795,51 +1197,58 @@ class TileMarkPanel extends HTMLElement {
       img.addEventListener("error", () => img.remove(), { once: true });
       thumb.append(img);
     }
-    if (link.pinned) {
-      const pin = document.createElement("span");
-      pin.className = "badge pin";
-      pin.textContent = "★ Pinned";
-      thumb.append(pin);
-    }
-    if (link.broken) {
-      const broken = document.createElement("span");
-      broken.className = "badge broken";
-      broken.textContent = "Broken";
-      thumb.append(broken);
-    }
 
     const body = document.createElement("div");
     body.className = "body";
     const title = document.createElement("div");
     title.className = "title";
-    title.textContent = link.title || host || link.url;
+    if (link.pinned) {
+      const pin = document.createElement("span");
+      pin.className = "pin";
+      pin.textContent = "★";
+      pin.title = "Favourite";
+      title.append(pin);
+    }
+    const titleText = document.createElement("bdi");
+    titleText.textContent = link.title || host || link.url;
+    title.append(titleText);
     body.append(title);
+
     if (link.note) {
-      const note = document.createElement("p");
-      note.className = "excerpt note";
+      const note = document.createElement("div");
+      note.className = "note";
       note.textContent = link.note;
+      note.title = link.note;
       body.append(note);
     } else if (link.description) {
-      const description = document.createElement("p");
-      description.className = "excerpt";
-      description.textContent = link.description;
-      body.append(description);
+      const desc = document.createElement("div");
+      desc.className = "desc";
+      desc.textContent = link.description;
+      desc.title = link.description;
+      body.append(desc);
     }
+
     const meta = document.createElement("div");
     meta.className = "meta";
     const hostSpan = document.createElement("span");
     hostSpan.className = "host";
     hostSpan.textContent = host;
     meta.append(hostSpan);
+    if (link.broken) {
+      const broken = document.createElement("span");
+      broken.className = "why";
+      broken.textContent = "Broken";
+      broken.title = "This address could not be reached at the last check, or the page no longer exists.";
+      meta.append(broken);
+    }
     if (group) {
-      const pill = document.createElement("span");
-      pill.className = "group-pill";
+      const tag = document.createElement("span");
+      tag.className = "tag";
       const dot = document.createElement("i");
-      pill.append(dot);
       const name = document.createElement("span");
       name.textContent = group._path;
-      pill.append(name);
-      meta.append(pill);
+      tag.append(dot, name);
+      meta.append(tag);
     }
     body.append(meta);
     card.append(thumb, body);
@@ -866,20 +1275,15 @@ class TileMarkPanel extends HTMLElement {
     });
   }
 
-  _pictureKey(name) {
-    return name;
-  }
-
   _pictureUrl(name) {
     const cached = this._pictureUrls.get(name);
     if (cached) return Promise.resolve(cached);
-    const key = this._pictureKey(name);
-    let pending = this._pictureRequests.get(key);
+    let pending = this._pictureRequests.get(name);
     if (!pending) {
       pending = this._enqueuePicture(name);
-      this._pictureRequests.set(key, pending);
+      this._pictureRequests.set(name, pending);
       const clear = () => {
-        if (this._pictureRequests.get(key) === pending) this._pictureRequests.delete(key);
+        if (this._pictureRequests.get(name) === pending) this._pictureRequests.delete(name);
       };
       pending.then(clear, clear);
     }
@@ -958,7 +1362,6 @@ class TileMarkPanel extends HTMLElement {
     box.className = `banner${banner.kind === "error" ? " error" : ""}`;
     box.setAttribute("role", "status");
     const icon = document.createElement("span");
-    icon.style.display = "inline-flex";
     icon.innerHTML = ICONS.warning;
     const copy = document.createElement("div");
     copy.textContent = banner.text;

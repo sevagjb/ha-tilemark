@@ -4,13 +4,20 @@ A small custom integration that adds a **read-only TileMark page** to the Home A
 
 ![TileMark sidebar page with sample links](docs/sidebar-preview.png)
 
-*The page with sample data. In Home Assistant it appears inside the normal sidebar and top bar.*
+*The default **Side panel** layout with sample data. In Home Assistant it appears inside the normal sidebar and top bar.*
+
+| Classic, dark | Workshop, Sections |
+| --- | --- |
+| ![Classic dark sidebar page](docs/sidebar-dark-preview.png) | ![Workshop sections layout](docs/workshop-sections-preview.png) |
 
 ## What it does
 
 - Adds one sidebar page per configured TileMark account, named like **TileMark – Ada**.
-- Shows that account's own groups, subgroups, links, titles, notes, descriptions, pinned state, broken-link badge and pictures.
+- Follows TileMark's original look: the same **Classic** and **Workshop** colour styles, **Device/Light/Dark** modes, **Side panel** and **Sections** layouts, and **Extra small / Small / Medium / Large** tile sizes.
+- Shows that account's own groups, subgroups, links, titles, notes, descriptions, pinned state, broken-link label and pictures.
+- Has TileMark's side-panel group list with counts, subgroups, **Broken links**, **Favourites** and **All links** views.
 - Searches across titles, addresses, notes, descriptions and group names; filters by group.
+- Defaults to the original TileMark setup — Classic style, follow device mode, Side panel layout and Medium tiles — rather than the large tile grid from earlier releases.
 - Loads pictures through the Home Assistant backend, so the sync key never reaches the browser.
 - Refreshes every five minutes with a conditional `ETag` request, plus a **Refresh** button.
 - Keeps the last loaded metadata in memory and marks it as stale if the server is unavailable.
@@ -116,7 +123,22 @@ Security details:
 - Link addresses are accepted only with `http`/`https`. Pictures are accepted only when the current library references them, must have TileMark's safe file name shape, and must actually be WebP/PNG data.
 - Titles, notes, descriptions and group names are inserted into the page as text, never as HTML.
 - The thumbnail proxy and data endpoints require a signed-in Home Assistant user and apply the owner/sharing check. The publicly readable JavaScript module contains no per-user configuration.
-- The page displays the account's own sync data; it does not show TileMark preferences such as theme, tile size or chosen layout.
+- The page's appearance controls are viewer preferences saved in this browser. TileMark's sync API does not include the server's own theme, tile size or layout preferences, so those server settings are not mirrored in Home Assistant.
+
+## Appearance
+
+Open the **settings gear** in the page header to choose the same options as TileMark:
+
+| Option | Choices |
+| --- | --- |
+| **Style** | **Classic** — cool blue/grey, the original default. **Workshop** — cream and warm charcoal, orange buttons, teal selection |
+| **Mode** | **Device** (follows the browser/device dark mode), **Light**, or **Dark** |
+| **Layout** | **Side panel** — the original default, with groups on the left and slim link rows with thumbnails. **Sections** — groups as collapsible sections with picture-card grids |
+| **Tile size** | **XS** — TileMark's slim list rows or dense icon tiles. **S / M / L** — progressively larger picture cards. The default is **M** |
+| **Compact spacing** | Less space around cards and rows without shrinking the text |
+| **Full width** | Use the whole Home Assistant width instead of the centred 1500 px page |
+
+These preferences are stored in the browser under `tilemark.viewerPrefs.v1`; they apply to this Home Assistant page only and do not change the original TileMark server. On a fresh browser they start at TileMark's own defaults: Classic, Device mode, Side panel, Medium tiles, not compact, not full width. They do not use the Home Assistant theme colours because the goal is to look like TileMark itself.
 
 ## Limitations and notes
 

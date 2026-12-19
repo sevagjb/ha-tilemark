@@ -82,7 +82,7 @@ class FakeIntersectionObserver {
   }
 }
 
-function createEnvironment(responder) {
+function createEnvironment(responder, { dark = false } = {}) {
   const dom = new JSDOM("<!doctype html><html><body></body></html>", {
     url: `http://homeassistant.local:8123/tilemark-${ENTRY_ID}`,
     runScripts: "outside-only",
@@ -91,6 +91,27 @@ function createEnvironment(responder) {
   const { window } = dom;
   FakeIntersectionObserver.instances = [];
   window.IntersectionObserver = FakeIntersectionObserver;
+
+  let darkMode = dark;
+  const mediaQueries = [];
+  const mediaListeners = new Set();
+  window.matchMedia = (media) => {
+    const query = {
+      media,
+      matches: darkMode,
+      addEventListener: (type, callback) => { if (type === "change") mediaListeners.add(callback); },
+      removeEventListener: (type, callback) => { if (type === "change") mediaListeners.delete(callback); },
+      addListener: (callback) => mediaListeners.add(callback),
+      removeListener: (callback) => mediaListeners.delete(callback),
+    };
+    mediaQueries.push(query);
+    return query;
+  };
+  const setDark = (value) => {
+    darkMode = value;
+    for (const query of mediaQueries) query.matches = value;
+    for (const callback of [...mediaListeners]) callback({ matches: value, media: "(prefers-color-scheme: dark)" });
+  };
 
   const objectUrls = new Map();
   const revoked = [];
@@ -117,7 +138,7 @@ function createEnvironment(responder) {
       return responder(url, options, calls);
     },
   };
-  return { dom, window, hass, calls, objectUrls, revoked };
+  return { dom, window, hass, calls, objectUrls, revoked, setDark };
 }
 
 function addPanel(env) {
@@ -137,11 +158,27 @@ function cards(element) {
 }
 
 function cardTitles(element) {
-  return cards(element).map((card) => card.querySelector(".title").textContent);
+  return cards(element).map((card) => card.querySelector(".title bdi").textContent);
 }
 
-function chips(element) {
-  return [...element.shadowRoot.querySelectorAll(".chip")];
+function sidebarLabels(element) {
+  return [...element.shadowRoot.querySelectorAll("#side .gitem .gname")].map((node) => node.textContent);
+}
+
+function sidebarItem(element, view) {
+  return element.shadowRoot.querySelector(`#side .gitem[data-view="${view}"]`);
+}
+
+function clickSidebar(element, view) {
+  const button = sidebarItem(element, view);
+  assert.ok(button, `sidebar item ${view} exists`);
+  button.click();
+}
+
+function clickSetting(element, setting, value) {
+  const button = element.shadowRoot.querySelector(`#settingsPanel button[data-setting="${setting}"][data-value="${value}"]`);
+  assert.ok(button, `setting ${setting}=${value} exists`);
+  button.click();
 }
 
 function defaultResponder(options = {}) {
@@ -165,33 +202,47 @@ function defaultResponder(options = {}) {
   };
 }
 
-test("loads a page, filters groups and search, opens links and proxies thumbnails", async () => {
+test("uses TileMark's side-panel layout, both collections, and original card details", async () => {
   const env = createEnvironment(defaultResponder());
   const element = addPanel(env);
   await flush();
+
+  const page = element.shadowRoot.getElementById("page");
+  assert.equal(page.dataset.style, "classic");
+  assert.equal(page.dataset.theme, "light");
+  assert.equal(page.dataset.layout, "panel");
+  assert.equal(page.dataset.size, "m");
+  assert.equal(page.dataset.compact, "false");
+  assert.equal(page.dataset.wide, "false");
 
   const stateCall = env.calls.find((call) => call.url.includes("/state/"));
   assert.equal(stateCall.url, `/api/tilemark/state/${ENTRY_ID}`);
   assert.equal(stateCall.options.method, undefined);
   assert.equal(env.calls.some((call) => JSON.stringify(call).includes(SYNC_KEY)), false);
 
-  const summary = element.shadowRoot.getElementById("summary");
-  assert.match(summary.textContent, /4 links/);
-  assert.match(element.shadowRoot.getElementById("subtitle").textContent, /Read-only view · @Ada/);
+  assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "All links");
+  assert.equal(element.shadowRoot.getElementById("ptitleCount").textContent, "4 links");
+  assert.match(element.shadowRoot.getElementById("subtitle").textContent, /Read-only · @Ada/);
   assert.match(element.shadowRoot.getElementById("serverLink").href, /^https:\/\/links\.example\.com\/?$/);
-  assert.equal(element.shadowRoot.getElementById("tools").hidden, false);
+  assert.equal(element.shadowRoot.getElementById("searchWrap").hidden, false);
+  assert.equal(element.shadowRoot.getElementById("settingsBtn").hidden, false);
+  assert.deepEqual(sidebarLabels(element), [
+    "Home", "Recipes", "Work", "Ungrouped", "Broken links", "Favourites", "All links",
+  ]);
+  assert.equal(sidebarItem(element, "all").getAttribute("aria-current"), "page");
   assert.deepEqual(cardTitles(element), ["Soup", "Docs", "Inbox", "Work stuff"]);
 
+  // The default is the original TileMark side-panel list, not the large grid.
   const soup = cards(element)[0];
+  assert.equal(soup.closest(".list") != null, true);
   assert.equal(soup.getAttribute("target"), "_blank");
   assert.equal(soup.getAttribute("rel"), "noopener noreferrer");
   assert.equal(soup.getAttribute("href"), "https://www.example.com/recipe?x=1");
-  assert.equal(soup.querySelector(".excerpt").textContent, "Try this");
-  assert.equal(soup.querySelector(".excerpt").classList.contains("note"), true);
+  assert.equal(soup.querySelector(".note").textContent, "Try this");
+  assert.equal(soup.querySelector(".title .pin").textContent, "★");
   assert.equal(soup.querySelector(".host").textContent, "example.com");
-  assert.equal(soup.querySelector(".group-pill").textContent, "Home / Recipes");
-  assert.equal(soup.querySelector(".badge.pin").textContent, "★ Pinned");
-  assert.equal(cards(element)[2].querySelector(".badge.broken").textContent, "Broken");
+  assert.equal(soup.querySelector(".tag").textContent, "Home / Recipes");
+  assert.equal(cards(element)[2].querySelector(".why").textContent, "Broken");
 
   const pictureCall = env.calls.find((call) => call.url.includes("/picture/"));
   assert.equal(pictureCall.url, `/api/tilemark/picture/${ENTRY_ID}/10-123-abc.webp`);
@@ -199,37 +250,43 @@ test("loads a page, filters groups and search, opens links and proxies thumbnail
   assert.ok(image.src.startsWith("blob:tilemark-test-"));
   assert.ok(env.objectUrls.has(image.src));
 
-  assert.deepEqual(chips(element).map((chip) => chip.textContent), ["All links", "Home", "Home / Recipes", "Work", "Unsorted"]);
-
-  chips(element).find((chip) => chip.textContent === "Home").click();
-  assert.match(element.shadowRoot.getElementById("summary").textContent, /Home · 2 links/);
+  // The sidebar mirrors TileMark's group list, including its coloured counts.
+  clickSidebar(element, "1");
+  assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "Home");
+  assert.equal(element.shadowRoot.getElementById("ptitleCount").textContent, "2 links");
   assert.deepEqual(cardTitles(element), ["Soup", "Docs"]);
+  assert.equal(sidebarItem(element, "1").getAttribute("aria-current"), "page");
 
-  chips(element).find((chip) => chip.textContent === "Home / Recipes").click();
+  clickSidebar(element, "2");
   assert.deepEqual(cardTitles(element), ["Soup"]);
-  assert.match(element.shadowRoot.getElementById("summary").textContent, /Home \/ Recipes · 1 link/);
-
-  chips(element).find((chip) => chip.textContent === "Unsorted").click();
+  clickSidebar(element, "3");
+  assert.deepEqual(cardTitles(element), ["Work stuff"]);
+  clickSidebar(element, "ungrouped");
   assert.deepEqual(cardTitles(element), ["Inbox"]);
+  clickSidebar(element, "broken");
+  assert.deepEqual(cardTitles(element), ["Inbox"]);
+  clickSidebar(element, "favorites");
+  assert.deepEqual(cardTitles(element), ["Soup"]);
+  clickSidebar(element, "all");
+  assert.equal(cards(element).length, 4);
 
-  chips(element).find((chip) => chip.textContent === "All links").click();
   const search = element.shadowRoot.getElementById("search");
   search.value = "soup";
   search.dispatchEvent(new env.window.Event("input", { bubbles: true }));
   assert.deepEqual(cardTitles(element), ["Soup"]);
-  assert.match(element.shadowRoot.getElementById("summary").textContent, /1 result for “soup”/);
+  assert.match(element.shadowRoot.getElementById("panelSummary").textContent, /1 result for “soup”/);
 
   search.value = "no-such-link";
   search.dispatchEvent(new env.window.Event("input", { bubbles: true }));
   assert.equal(element.shadowRoot.getElementById("library").hidden, false);
-  assert.equal(element.shadowRoot.getElementById("grid").hidden, true);
+  assert.equal(element.shadowRoot.getElementById("listGrid").hidden, true);
   assert.match(element.shadowRoot.getElementById("empty").textContent, /No links match your search/);
 
   // Escape inside the shadow DOM clears the search. Window-level handlers must
   // use composedPath rather than the retargeted event.target.
   search.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
   assert.equal(search.value, "");
-  assert.equal(element.shadowRoot.getElementById("grid").hidden, false);
+  assert.equal(element.shadowRoot.getElementById("listGrid").hidden, false);
   assert.equal(cards(element).length, 4);
 
   // "/" focuses the search field when focus is elsewhere.
@@ -240,9 +297,90 @@ test("loads a page, filters groups and search, opens links and proxies thumbnail
   element.remove();
 });
 
+test("supports TileMark's Classic and Workshop styles, modes, sections, sizes and compact options", async () => {
+  const env = createEnvironment(defaultResponder(), { dark: true });
+  const element = addPanel(env);
+  await flush();
+  const page = element.shadowRoot.getElementById("page");
+  assert.equal(page.dataset.theme, "dark");
+
+  // Mode "Device" follows the colour-scheme preference.
+  env.setDark(false);
+  assert.equal(page.dataset.theme, "light");
+  env.setDark(true);
+  assert.equal(page.dataset.theme, "dark");
+
+  element.shadowRoot.getElementById("settingsBtn").click();
+  const scrim = element.shadowRoot.getElementById("settingsScrim");
+  assert.equal(scrim.hidden, false);
+  assert.equal(element.shadowRoot.getElementById("settingsBtn").getAttribute("aria-expanded"), "true");
+
+  clickSetting(element, "style", "workshop");
+  assert.equal(page.dataset.style, "workshop");
+  clickSetting(element, "theme", "light");
+  assert.equal(page.dataset.theme, "light");
+  clickSetting(element, "theme", "dark");
+  assert.equal(page.dataset.theme, "dark");
+
+  clickSetting(element, "layout", "sections");
+  assert.equal(page.dataset.layout, "sections");
+  assert.equal(element.shadowRoot.getElementById("panelLayout").hidden, true);
+  assert.equal(element.shadowRoot.getElementById("sectionsView").hidden, false);
+  assert.deepEqual(
+    [...element.shadowRoot.querySelectorAll("#sectionsList .sec-name")].map((node) => node.textContent),
+    ["Home", "Recipes", "Work", "Ungrouped"],
+  );
+  assert.deepEqual(cardTitles(element), ["Docs", "Soup", "Work stuff", "Inbox"]);
+
+  // Section headers collapse and expand again, as in the original Sections view.
+  const homeSection = () => element.shadowRoot.querySelector('#sectionsList button[data-section="g1"]');
+  const homeContainer = () => homeSection().closest(".section");
+  assert.equal(homeSection().getAttribute("aria-expanded"), "true");
+  assert.equal(homeContainer().querySelectorAll(".card").length, 1);
+  homeSection().click();
+  assert.equal(homeSection().getAttribute("aria-expanded"), "false");
+  assert.equal(homeContainer().classList.contains("collapsed"), true);
+  assert.equal(homeContainer().querySelector(".grid"), null);
+  homeSection().click();
+  assert.equal(homeSection().getAttribute("aria-expanded"), "true");
+  assert.equal(homeContainer().querySelectorAll(".card").length, 1);
+
+  clickSetting(element, "size", "xs");
+  assert.equal(page.dataset.size, "xs");
+  const compact = element.shadowRoot.getElementById("compactToggle");
+  compact.checked = true;
+  compact.dispatchEvent(new env.window.Event("change", { bubbles: true }));
+  assert.equal(page.dataset.compact, "true");
+  const wide = element.shadowRoot.getElementById("wideToggle");
+  wide.checked = true;
+  wide.dispatchEvent(new env.window.Event("change", { bubbles: true }));
+  assert.equal(page.dataset.wide, "true");
+
+  const saved = JSON.parse(env.window.localStorage.getItem("tilemark.viewerPrefs.v1"));
+  assert.deepEqual(saved, {
+    style: "workshop", theme: "dark", layout: "sections", size: "xs", compact: true, wide: true,
+  });
+
+  // Escape closes the drawer and focus returns to the settings button.
+  env.window.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(scrim.hidden, true);
+  assert.equal(element.shadowRoot.activeElement, element.shadowRoot.getElementById("settingsBtn"));
+
+  // A freshly created page in the same browser picks up the saved choices.
+  element.remove();
+  const reopened = addPanel(env);
+  await flush();
+  const reopenedPage = reopened.shadowRoot.getElementById("page");
+  assert.equal(reopenedPage.dataset.style, "workshop");
+  assert.equal(reopenedPage.dataset.theme, "dark");
+  assert.equal(reopenedPage.dataset.layout, "sections");
+  assert.equal(reopenedPage.dataset.size, "xs");
+  assert.equal(reopenedPage.dataset.compact, "true");
+  assert.equal(reopenedPage.dataset.wide, "true");
+  reopened.remove();
+});
+
 test("stale data is marked, a failed refresh keeps cards, and a later refresh replaces them", async () => {
-  const { window } = new JSDOM("<!doctype html>");
-  void window;
   let mode = "stale";
   const data5 = snapshot({
     links: [...snapshot().links, {
@@ -283,7 +421,7 @@ test("stale data is marked, a failed refresh keeps cards, and a later refresh re
   assert.equal(banner.hidden, true);
   assert.equal(cards(element).length, 5);
   assert.equal(cardTitles(element).includes("Fresh"), true);
-  assert.match(element.shadowRoot.getElementById("summary").textContent, /5 links/);
+  assert.equal(element.shadowRoot.getElementById("ptitleCount").textContent, "5 links");
 
   element.remove();
 });
@@ -338,8 +476,8 @@ test("server-controlled strings are text and unsafe links never become clickable
 
   const card = cards(element)[0];
   assert.equal(card.getAttribute("href"), "#");
-  assert.equal(card.querySelector(".title").textContent, payload.links[0].title);
-  assert.equal(card.querySelector(".excerpt").textContent, payload.links[0].note);
+  assert.equal(card.querySelector(".title bdi").textContent, payload.links[0].title);
+  assert.equal(card.querySelector(".note").textContent, payload.links[0].note);
   assert.equal(card.querySelector("img[src='x']"), null);
   assert.equal(card.querySelector("script"), null);
   assert.equal(card.querySelector("svg[onload]"), null);
@@ -366,8 +504,7 @@ test("a page with many links renders a bounded first batch and can show more", a
   await flush();
 
   assert.equal(cards(element).length, 120);
-  assert.match(element.shadowRoot.getElementById("summary").textContent, /121 links/);
-  assert.match(element.shadowRoot.getElementById("summary").textContent, /Showing 120 of 121/);
+  assert.equal(element.shadowRoot.getElementById("ptitleCount").textContent, "121 links");
   const more = element.shadowRoot.getElementById("moreBtn");
   assert.equal(more.textContent, "Show 1 more");
   assert.equal(element.shadowRoot.getElementById("moreRow").hidden, false);
