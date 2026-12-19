@@ -57,6 +57,9 @@ jobs:
             exit 1
           fi
 
+      - name: Check CHANGELOG.md has this version's release notes
+        run: python scripts/changelog.py check "$VERSION"
+
       - name: Apply the version bump
         run: python scripts/versioning.py set "$VERSION"
 
@@ -95,13 +98,17 @@ jobs:
 
       - name: Publish the GitHub release
         run: |
+          NOTES="$(python scripts/changelog.py section "$VERSION")"
+          NOTES="$NOTES
+
+          ## Updating in Home Assistant
+
+          Install this release from **Settings → Updates** (or the repository page in the Marketplace/HACS), then restart Home Assistant. If the update is not offered immediately, use the repository's **Update information** action or restart Home Assistant to refresh it.
+
+          Downloading the integration from GitHub alone does not update Home Assistant; the Marketplace/HACS update entity handles installation."
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "TileMark $VERSION" \
             --generate-notes \
-            --notes "## Updating in Home Assistant
-
-          Install this release from **Settings → Updates** (or the repository page in the Marketplace/HACS), then restart Home Assistant. If the update is not offered immediately, use the repository's **Update information** action or restart Home Assistant to refresh it.
-
-          Downloading the integration from GitHub alone does not update Home Assistant; the Marketplace/HACS update entity handles installation."
+            --notes "$NOTES"

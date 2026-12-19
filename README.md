@@ -2,6 +2,8 @@
 
 A small custom integration that adds a **read-only TileMark page** to the Home Assistant sidebar. It reads your existing TileMark account from an external TileMark server. It does not run a TileMark server, copy its database, or replace the TileMark add-on.
 
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
 ![TileMark sidebar page with sample links](docs/sidebar-preview.png)
 
 *The default **Side panel** layout with sample data. In Home Assistant it appears inside the normal sidebar and top bar.*
@@ -227,12 +229,13 @@ GitHub assigns a numeric repository ID automatically and it is not needed for HA
 
 Home Assistant does not accept a push from GitHub. The Marketplace/HACS checks for a new **published GitHub release**, shows it to the user, and the user or an automation installs it. A restart is then needed to load the new files. The `Release` GitHub Actions workflow handles the GitHub side:
 
-1. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter a new version without a leading `v` (for example `0.2.0`), and run it.
-2. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.2.0`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release with generated notes.
-3. Home Assistant sees the release on its next check:
+1. Add a `## X.Y.Z` section with the release notes to [CHANGELOG.md](CHANGELOG.md) and commit it to `main`.
+2. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter the same new version without a leading `v` (for example `0.4.0`), and run it. The workflow refuses to start if the changelog has no section for that version.
+3. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.4.0`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release whose notes combine that changelog section with GitHub's generated notes.
+4. Home Assistant sees the release on its next check:
    - A repository added as a **custom repository by link** is refreshed through GitHub's API about every **48 hours**, at startup, and when you use **Update information** on it.
    - A repository in the official Marketplace catalog is read through the catalog, which is updated about every **4 hours** and checked about every **6 hours**.
-4. To refresh immediately, open **Settings → Marketplace → TileMark → ⋮ → Update information** (or the equivalent HACS action). Then install the offered update from **Settings → Updates** and restart Home Assistant.
+5. To refresh immediately, open **Settings → Marketplace → TileMark → ⋮ → Update information** (or the equivalent HACS action). Then install the offered update from **Settings → Updates** and restart Home Assistant.
 
 The release workflow uses the repository's `GITHUB_TOKEN` with `contents: write` and only runs when manually dispatched from `main`. The tag and the `version` in `custom_components/tilemark/manifest.json` are always kept identical by `scripts/versioning.py`. Do not edit one without the other.
 
@@ -242,8 +245,10 @@ The repository also runs **HACS validation** and **Hassfest** on pushes and pull
 
 ```bash
 python scripts/versioning.py check
-python scripts/versioning.py check --tag v0.1.1   # for the current release
-python scripts/versioning.py set 0.2.0           # local bump, normally done by the workflow
+python scripts/versioning.py check --tag v0.3.1   # for the current release
+python scripts/versioning.py set 0.4.0           # local bump, normally done by the workflow
+python scripts/changelog.py check 0.4.0          # required before a release
+python scripts/changelog.py section 0.3.0        # notes used in the GitHub release
 ```
 
 ## Development and tests
@@ -265,11 +270,13 @@ The suite covers URL and sync-response sanitization, sync key handling, `ETag`/3
 Repository layout:
 
 ```
+CHANGELOG.md                   version history and release notes
 custom_components/tilemark/   integration code
   frontend/tilemark-panel.js   sidebar custom element
   translations/en.json        config-flow text
 tests/                        pytest + node:test suites
 scripts/versioning.py         version consistency + release bump helper
+scripts/changelog.py          checks release notes exist and extracts them
 docs/                         preview screenshots
 .github/workflows/tests.yml   test workflow
 .github/workflows/release.yml manual release workflow
