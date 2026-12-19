@@ -25,16 +25,16 @@ A full interactive TileMark page embedded in Home Assistant would be a different
 ## Requirements
 
 - A running external TileMark server, version **2.17 or newer** (the sync v1 API). The integration is aimed at TileMark 2.18.0's API.
-- Home Assistant with custom integrations (Home Assistant OS, Supervised, Container or Core all work). Tested against **Home Assistant 2026.12.2**. HACS is optional.
+- Home Assistant with custom integrations (Home Assistant OS, Supervised, Container or Core all work). Tested against **Home Assistant 2026.12.2**. The built-in Marketplace (HACS on Home Assistant 2026.10 or older) is optional.
 - The TileMark server must be reachable from Home Assistant itself, not just from your browser.
 - Use the server's **https** address where possible. Plain `http` works on a trusted network but sends the sync key unencrypted. A self-signed certificate, a login page in front of TileMark (Cloudflare Access and similar), or an HTTP-to-HTTPS redirect is not handled; use the final https address and a valid certificate.
 
 ## Install
 
-### HACS (recommended once the repository is on GitHub)
+### Marketplace / HACS (recommended)
 
-1. In HACS, open the **⋮** menu → **Custom repositories**.
-2. Add `https://github.com/sevagjb/ha-tilemark` and choose category **Integration**.
+1. Open **Settings → Marketplace** on Home Assistant 2026.11 or newer (on 2026.10 or older, open **HACS**).
+2. Open the custom-repositories option and add `https://github.com/sevagjb/ha-tilemark` with category **Integration**.
 3. Install **TileMark**, then restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration → TileMark**.
 
@@ -141,11 +141,34 @@ Removing the TileMark add-on is a separate choice; this integration never does i
 
 - Integration manifest domain and config-entry domain: **`tilemark`**
 - Integration/display name: **TileMark**
-- Proposed GitHub repository: **`sevagjb/ha-tilemark`**
+- GitHub repository: **`sevagjb/ha-tilemark`**
 - HACS category: **Integration**
 - Integration files live under **`custom_components/tilemark`**.
 
 GitHub assigns a numeric repository ID automatically and it is not needed for HACS or Home Assistant. The values you add are the repository URL above (HACS custom repository) and the domain `tilemark` (already declared in `manifest.json`).
+
+## Releasing an update
+
+Home Assistant does not accept a push from GitHub. The Marketplace/HACS checks for a new **published GitHub release**, shows it to the user, and the user or an automation installs it. A restart is then needed to load the new files. The `Release` GitHub Actions workflow handles the GitHub side:
+
+1. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter a new version without a leading `v` (for example `0.2.0`), and run it.
+2. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.2.0`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release with generated notes.
+3. Home Assistant sees the release on its next check:
+   - A repository added as a **custom repository by link** is refreshed through GitHub's API about every **48 hours**, at startup, and when you use **Update information** on it.
+   - A repository in the official Marketplace catalog is read through the catalog, which is updated about every **4 hours** and checked about every **6 hours**.
+4. To refresh immediately, open **Settings → Marketplace → TileMark → ⋮ → Update information** (or the equivalent HACS action). Then install the offered update from **Settings → Updates** and restart Home Assistant.
+
+The release workflow uses the repository's `GITHUB_TOKEN` with `contents: write` and only runs when manually dispatched from `main`. The tag and the `version` in `custom_components/tilemark/manifest.json` are always kept identical by `scripts/versioning.py`. Do not edit one without the other.
+
+For hands-off installation in Home Assistant, an automation can call the standard `update.install` action for the TileMark update entity whenever it shows an update. Plan for Home Assistant's restart afterward; silently restarting it is usually not desirable. HACS/Marketplace itself does not force automatic restarts.
+
+The repository also runs **HACS validation** and **Hassfest** on pushes and pull requests. Manual checks:
+
+```bash
+python scripts/versioning.py check
+python scripts/versioning.py check --tag v0.1.1   # for the current release
+python scripts/versioning.py set 0.2.0           # local bump, normally done by the workflow
+```
 
 ## Development and tests
 
@@ -170,8 +193,11 @@ custom_components/tilemark/   integration code
   frontend/tilemark-panel.js   sidebar custom element
   translations/en.json        config-flow text
 tests/                        pytest + node:test suites
+scripts/versioning.py         version consistency + release bump helper
 docs/                         preview screenshots
 .github/workflows/tests.yml   test workflow
+.github/workflows/release.yml manual release workflow
+.github/workflows/validate.yml HACS + Hassfest checks
 ```
 
 ## License
