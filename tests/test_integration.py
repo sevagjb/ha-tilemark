@@ -17,25 +17,35 @@ from typing import Any
 from urllib.parse import unquote
 
 import pytest
-from custom_components.tilemark.const import (
-    CONF_ALLOW_ALL_USERS,
-    CONF_API_KEY,
-    CONF_BASE_URL,
-    CONF_OWNER_USER_ID,
-    DATA_COORDINATORS,
-    DOMAIN,
-    PANEL_ASSET_PATH,
-    PANEL_ELEMENT,
-    panel_url_path,
-)
 from homeassistant import config_entries
 from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
+
+from custom_components.tilemark.const import (
+    ATTR_ENTRY_ID,
+    CONF_ALLOW_ALL_USERS,
+    CONF_API_KEY,
+    CONF_BASE_URL,
+    CONF_OWNER_USER_ID,
+    CONF_SCAN_INTERVAL,
+    DATA_COORDINATORS,
+    DOMAIN,
+    MANUAL_REFRESH_COOLDOWN_SECONDS,
+    PANEL_ASSET_PATH,
+    PANEL_ELEMENT,
+    SERVICE_REFRESH,
+    panel_url_path,
+)
+from custom_components.tilemark.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
 
 BASE_PATH = "/tilemark"
 KEY = "tmsync_old-test-key"
@@ -261,6 +271,19 @@ async def _create_entry_via_http(
     return entries[0]
 
 
+def _entity_id_for(hass: HomeAssistant, entry: Any, suffix: str) -> str:
+    """Return the entity id for one entry-scoped TileMark entity suffix."""
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.unique_id == f"{entry.entry_id}_{suffix}":
+            return entity.entity_id
+    raise AssertionError(f"No TileMark entity with unique id suffix {suffix!r}")
+
+
+def _state_for(hass: HomeAssistant, entry: Any, suffix: str) -> Any:
+    return hass.states.get(_entity_id_for(hass, entry, suffix))
+
+
 async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     hass: HomeAssistant,
     remote_tilemark: RemoteTileMark,
@@ -293,6 +316,24 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     assert coordinator.data.username == "Ada"
     assert len(coordinator.data.links) == 2
 
+    # The entities are available right after setup and use the default device.
+    assert _state_for(hass, entry, "links").state == "2"
+    assert (
+        _state_for(hass, entry, "links").attributes["friendly_name"]
+        == "TileMark – Ada Links"
+    )
+    assert _state_for(hass, entry, "broken_links").state == "0"
+    assert _state_for(hass, entry, "server_reachable").state == "on"
+    assert (
+        _state_for(hass, entry, "server_reachable").attributes["device_class"]
+        == "connectivity"
+    )
+    last_sync = _state_for(hass, entry, "last_sync")
+    assert last_sync.state not in ("unknown", "unavailable")
+    assert last_sync.attributes["device_class"] == "timestamp"
+    refresh_entity = _state_for(hass, entry, "refresh")
+    assert refresh_entity is not None and refresh_entity.state != "unavailable"
+
     client = await hass_client()
     response = await client.get(f"/api/tilemark/state/{entry.entry_id}")
     assert response.status == 200
@@ -300,6 +341,7 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     assert snapshot["username"] == "Ada"
     assert snapshot["server_url"] == remote_tilemark.base_url
     assert snapshot["stale"] is False
+    assert snapshot["owner_missing"] is False
     assert snapshot["updated_at"] > 0
     assert len(snapshot["groups"]) == 2
     assert len(snapshot["links"]) == 2
@@ -403,6 +445,7 @@ async def test_legacy_ownerless_entry_is_not_locked_out_and_can_be_claimed(
     client = await hass_client()
     ownerless = await client.get(f"/api/tilemark/state/{entry.entry_id}")
     assert ownerless.status == 200
+    assert (await ownerless.json())["owner_missing"] is True
 
     read_only_client = await hass_client(hass_read_only_access_token)
     assert (
@@ -431,6 +474,9 @@ async def test_legacy_ownerless_entry_is_not_locked_out_and_can_be_claimed(
     assert result["reason"] == "reconfigure_successful"
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert entry.data[CONF_OWNER_USER_ID] == hass_admin_user.id
+    claimed = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert claimed.status == 200
+    assert (await claimed.json())["owner_missing"] is False
     assert (
         await read_only_client.get(f"/api/tilemark/state/{entry.entry_id}")
     ).status == 403
@@ -463,7 +509,19 @@ async def test_refresh_uses_etag_and_updates_the_page(
         + '"'
     )
 
-    # Changed library: full GET, sanitized new link reaches the page.
+    # A second manual refresh immediately afterwards is throttled, and does
+    # not reach the remote TileMark server.
+    coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    calls_after_first = len(remote_tilemark.calls)
+    throttled = await client.post(f"/api/tilemark/refresh/{entry.entry_id}")
+    assert throttled.status == 429
+    retry_header = throttled.headers["Retry-After"]
+    assert int(retry_header) == (await throttled.json())["retry_after"]
+    assert 1 <= int(retry_header) <= MANUAL_REFRESH_COOLDOWN_SECONDS
+    assert len(remote_tilemark.calls) == calls_after_first
+
+    # Pretend the cooldown elapsed. A changed library now does a full GET.
+    coordinator._last_manual_refresh = None
     changed = library_payload()
     changed["links"].append(
         {
@@ -483,6 +541,8 @@ async def test_refresh_uses_etag_and_updates_the_page(
     assert updated_data["links"][-1]["title"] == "New link"
     assert remote_tilemark.calls[-1]["path"].endswith("/api/sync")
     assert remote_tilemark.calls[-1]["authorization"] == f"Bearer {KEY}"
+    await hass.async_block_till_done()
+    assert _state_for(hass, entry, "links").state == "3"
 
 
 async def test_coordinator_polls_without_entities(
@@ -512,6 +572,123 @@ async def test_coordinator_polls_without_entities(
     assert coordinator.data is not None
     assert len(coordinator.data.links) == 3
     assert coordinator.data.links[-1]["title"] == "Arrived by polling"
+
+
+async def test_options_flow_changes_polling_interval(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    old_coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    assert old_coordinator.update_interval == timedelta(minutes=5)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SCAN_INTERVAL: 17}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    entry = hass.config_entries.async_get_entry(entry.entry_id)
+    assert entry is not None
+    assert entry.options[CONF_SCAN_INTERVAL] == 17
+    assert entry.state is ConfigEntryState.LOADED
+    coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    assert coordinator is not old_coordinator
+    assert coordinator.update_interval == timedelta(minutes=17)
+    # Entities are recreated against the reloaded coordinator.
+    assert _state_for(hass, entry, "links").state == "2"
+
+
+async def test_refresh_action_button_rate_limit_and_reachability_sensor(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+
+    # tilemark.refresh works without entry_id when exactly one entry exists.
+    remote_calls = len(remote_tilemark.calls)
+    await hass.services.async_call(DOMAIN, SERVICE_REFRESH, {}, blocking=True)
+    assert len(remote_tilemark.calls) == remote_calls + 1
+
+    # The service shares the 30-second cooldown with the page and button.
+    with pytest.raises(HomeAssistantError, match="Try again in"):
+        await hass.services.async_call(DOMAIN, SERVICE_REFRESH, {}, blocking=True)
+    assert len(remote_tilemark.calls) == remote_calls + 1
+
+    # The button entity is the automatable one-click refresh action.
+    coordinator._last_manual_refresh = None
+    refresh_entity_id = _entity_id_for(hass, entry, "refresh")
+    await hass.services.async_call(
+        "button", "press", {"entity_id": refresh_entity_id}, blocking=True
+    )
+    assert len(remote_tilemark.calls) == remote_calls + 2
+    with pytest.raises(HomeAssistantError, match="Try again in"):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": refresh_entity_id}, blocking=True
+        )
+
+    # An explicit entry_id is also accepted by the refresh action.
+    coordinator._last_manual_refresh = None
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_REFRESH,
+        {ATTR_ENTRY_ID: entry.entry_id},
+        blocking=True,
+    )
+    assert len(remote_tilemark.calls) == remote_calls + 3
+    with pytest.raises(HomeAssistantError, match="No TileMark entry"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_REFRESH,
+            {ATTR_ENTRY_ID: "not-a-real-entry"},
+            blocking=True,
+        )
+
+    # A failed server check flips the connectivity sensor and marks data
+    # entities unavailable, while the Refresh button stays pressable.
+    coordinator.async_set_update_error(RuntimeError("simulated outage"))
+    await hass.async_block_till_done()
+    assert _state_for(hass, entry, "server_reachable").state == "off"
+    assert _state_for(hass, entry, "links").state == "unavailable"
+    assert _state_for(hass, entry, "refresh").state != "unavailable"
+    assert _state_for(hass, entry, "last_sync").state != "unavailable"
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert _state_for(hass, entry, "server_reachable").state == "on"
+    assert _state_for(hass, entry, "links").state == "2"
+
+
+async def test_diagnostics_never_include_the_key_or_link_contents(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    serialized = json.dumps(diagnostics)
+
+    assert KEY not in serialized
+    assert "Soup" not in serialized
+    assert "https://example.com/recipe" not in serialized
+    assert diagnostics["entry"]["base_url"] == remote_tilemark.base_url
+    assert diagnostics["entry"]["sync_key_present"] is True
+    assert diagnostics["entry"]["owner_recorded"] is True
+    assert diagnostics["entry"]["scan_interval_minutes"] == 5
+    assert diagnostics["coordinator"]["loaded"] is True
+    assert diagnostics["coordinator"]["last_update_success"] is True
+    assert diagnostics["coordinator"]["link_count"] == 2
+    assert diagnostics["coordinator"]["broken_link_count"] == 0
+    assert diagnostics["coordinator"]["group_count"] == 2
+    assert diagnostics["coordinator"]["picture_count"] == 1
+    assert diagnostics["coordinator"]["last_success_time"] is not None
+    assert diagnostics["coordinator"]["manual_refresh_cooldown_seconds"] == 30
 
 
 async def test_allow_all_users_and_reconfigure(

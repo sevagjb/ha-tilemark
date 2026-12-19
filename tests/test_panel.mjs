@@ -19,6 +19,7 @@ function snapshot(overrides = {}) {
     server_url: "https://links.example.com",
     updated_at: Math.floor(Date.now() / 1000),
     stale: false,
+    owner_missing: false,
     groups: [
       { id: 1, parent_id: null, name: "Home", color: "#4c8bf5", position: 1 },
       { id: 2, parent_id: 1, name: "Recipes", color: "#e0a31b", position: 2 },
@@ -55,8 +56,13 @@ function jsonResponse(data, status = 200) {
   };
 }
 
-function errorResponse(status) {
-  return { ok: false, status, json: async () => ({}) };
+function errorResponse(status, headers = {}) {
+  return {
+    ok: false,
+    status,
+    headers: { get: (name) => headers[name] ?? null },
+    json: async () => ({}),
+  };
 }
 
 class FakeIntersectionObserver {
@@ -407,15 +413,24 @@ test("stale data is marked, a failed refresh keeps cards, and a later refresh re
   assert.equal(cards(element).length, 4);
 
   mode = "failed";
-  element.shadowRoot.getElementById("refreshBtn").click();
+  const refresh = element.shadowRoot.getElementById("refreshBtn");
+  refresh.click();
   await flush();
   banner = element.shadowRoot.getElementById("bannerWrap");
   assert.match(banner.textContent, /Could not refresh/);
   assert.equal(banner.querySelector(".banner").classList.contains("error"), true);
   assert.equal(cards(element).length, 4, "a failed refresh must not erase cached links");
+  // Manual Refresh is limited; a second click cannot reach the backend.
+  assert.equal(refresh.disabled, true);
+  assert.match(refresh.title, /Refresh is available again in/);
+  assert.equal(env.calls.filter((call) => call.url.includes("/refresh/")).length, 1);
 
+  // Simulate the cooldown having elapsed, as the page timer would.
+  element._refreshCooldownUntil = 0;
+  element._updateRefreshButton();
+  assert.equal(refresh.disabled, false);
   mode = "fresh";
-  element.shadowRoot.getElementById("refreshBtn").click();
+  refresh.click();
   await flush();
   banner = element.shadowRoot.getElementById("bannerWrap");
   assert.equal(banner.hidden, true);
@@ -423,6 +438,99 @@ test("stale data is marked, a failed refresh keeps cards, and a later refresh re
   assert.equal(cardTitles(element).includes("Fresh"), true);
   assert.equal(element.shadowRoot.getElementById("ptitleCount").textContent, "5 links");
 
+  element.remove();
+});
+
+test("an open page picks up changed library data automatically and survives a failed poll", async () => {
+  let current = snapshot({ updated_at: 1700000000 });
+  let fail = false;
+  const env = createEnvironment(async (url) => {
+    if (url.includes("/picture/")) {
+      return {
+        ok: true,
+        status: 200,
+        blob: async () => new Blob([new Uint8Array([0x52, 0x49, 0x46, 0x46])], { type: "image/webp" }),
+      };
+    }
+    if (url.includes("/state/")) return fail ? errorResponse(503) : jsonResponse(current);
+    return errorResponse(404);
+  });
+  const element = addPanel(env);
+  await flush();
+  assert.equal(cards(element).length, 4);
+  assert.ok(element._autoTimer, "the 15-second page poll is scheduled");
+  assert.equal(env.calls.filter((call) => call.url.includes("/refresh/")).length, 0);
+
+  // A failed background check must leave the last good page alone.
+  fail = true;
+  current = snapshot({
+    updated_at: 1700000600,
+    links: [...snapshot().links, {
+      id: 14, url: "https://example.com/fresh", title: "Fresh", description: "",
+      group_id: null, position: 5, pinned: false, note: "", broken: false, thumb: "", thumb_kind: "",
+    }],
+  });
+  await element._autoUpdate();
+  await flush();
+  assert.equal(cards(element).length, 4);
+  assert.equal(element.shadowRoot.getElementById("bannerWrap").hidden, true);
+
+  // The next poll gets the new snapshot without any manual Refresh.
+  fail = false;
+  await element._autoUpdate();
+  await flush();
+  assert.equal(cards(element).length, 5);
+  assert.equal(element.shadowRoot.getElementById("ptitleCount").textContent, "5 links");
+  assert.equal(cardTitles(element).includes("Fresh"), true);
+  assert.equal(env.calls.filter((call) => call.url.includes("/refresh/")).length, 0);
+  assert.ok(env.calls.filter((call) => call.url.includes("/state/")).length >= 3);
+
+  element.remove();
+  assert.equal(element._autoTimer, null);
+});
+
+test("a server-side 429 shows the wait and keeps Refresh disabled", async () => {
+  const env = createEnvironment(async (url) => {
+    if (url.includes("/state/")) return jsonResponse(snapshot());
+    if (url.includes("/refresh/")) return errorResponse(429, { "Retry-After": "7" });
+    return errorResponse(404);
+  });
+  const element = addPanel(env);
+  await flush();
+  const refresh = element.shadowRoot.getElementById("refreshBtn");
+  refresh.click();
+  await flush();
+
+  const errorBanner = element.shadowRoot.querySelector('#bannerWrap .banner[data-kind="error"]');
+  assert.ok(errorBanner);
+  assert.match(errorBanner.textContent, /Refresh is limited to once every 30 seconds/);
+  assert.match(errorBanner.textContent, /Try again in 7 seconds/);
+  assert.equal(refresh.disabled, true);
+  assert.match(refresh.title, /Refresh is available again in [67] seconds/);
+  assert.equal(env.calls.filter((call) => call.url.includes("/refresh/")).length, 1);
+
+  // A programmatic click while disabled is not sent to Home Assistant.
+  refresh.click();
+  await flush();
+  assert.equal(env.calls.filter((call) => call.url.includes("/refresh/")).length, 1);
+  element.remove();
+});
+
+test("an old entry without an owner shows a clear reconfigure notice", async () => {
+  const env = createEnvironment(defaultResponder({ data: snapshot({ owner_missing: true }) }));
+  const element = addPanel(env);
+  await flush();
+  const notice = element.shadowRoot.querySelector('#bannerWrap .banner[data-kind="owner"]');
+  assert.ok(notice);
+  assert.match(notice.textContent, /no recorded owner/);
+  assert.match(notice.textContent, /Reconfigure/);
+  assert.equal(element.shadowRoot.getElementById("bannerWrap").hidden, false);
+
+  const ordinary = createEnvironment(defaultResponder());
+  const normal = addPanel(ordinary);
+  await flush();
+  assert.equal(normal.shadowRoot.querySelector('#bannerWrap .banner[data-kind="owner"]'), null);
+  normal.remove();
   element.remove();
 });
 

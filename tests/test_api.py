@@ -6,6 +6,7 @@ import json
 from typing import Any, Self
 
 import pytest
+
 from custom_components.tilemark.api import (
     TileMarkCannotConnect,
     TileMarkClient,

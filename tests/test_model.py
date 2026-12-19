@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+
 from custom_components.tilemark.model import (
     SyncFormatError,
     SyncUnavailableError,

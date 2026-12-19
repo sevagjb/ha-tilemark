@@ -46,5 +46,31 @@
       "reconfigure_successful": "TileMark was updated.",
       "wrong_account": "That sync key belongs to another TileMark server or account. Reconfigure the integration to change server or account."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "TileMark options",
+        "description": "Choose how often Home Assistant checks your TileMark server for changes. The open sidebar page updates automatically when new data arrives.",
+        "data": {
+          "scan_interval_minutes": "Check interval"
+        },
+        "data_description": {
+          "scan_interval_minutes": "Minutes between checks, from 1 to 1440. The default is 5. Each check uses a conditional request and does not download unchanged links."
+        }
+      }
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Refresh library",
+      "description": "Fetch the latest links from the configured TileMark server now.",
+      "fields": {
+        "entry_id": {
+          "name": "TileMark entry",
+          "description": "The config entry to refresh. Optional when only one TileMark entry is configured."
+        }
+      }
+    }
   }
 }

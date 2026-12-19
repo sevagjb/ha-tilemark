@@ -19,13 +19,15 @@ A small custom integration that adds a **read-only TileMark page** to the Home A
 - Searches across titles, addresses, notes, descriptions and group names; filters by group.
 - Defaults to the original TileMark setup — Classic style, follow device mode, Side panel layout and Medium tiles — rather than the large tile grid from earlier releases.
 - Loads pictures through the Home Assistant backend, so the sync key never reaches the browser.
-- Refreshes every five minutes with a conditional `ETag` request, plus a **Refresh** button.
+- Checks the server on a configurable interval (default **5 minutes**, set from **1 minute to 24 hours**) with a conditional `ETag` request, plus a throttled **Refresh** button.
+- Updates an open sidebar page **automatically** every 15 seconds while the tab is visible. No manual Refresh is needed when the backend receives new links.
+- Creates Home Assistant status entities: **Links**, **Broken links**, **Last sync**, **Server reachable** and a **Refresh** button, plus a `tilemark.refresh` action for automations.
 - Keeps the last loaded metadata in memory and marks it as stale if the server is unavailable.
 - Has an **Open server** button so adding and editing links stays on the TileMark server.
 
 ### What it does not do
 
-This is deliberately a **viewer**, not a full copy of the TileMark editor. You cannot add, edit, delete, reorder or mark links as broken from inside Home Assistant. It does not create sensors, services, entities or MQTT discovery messages and does not need MQTT. It shows only the links belonging to the account whose sync key you enter; groups that other people shared with that account are not part of TileMark's sync API.
+This is deliberately a **viewer**, not a full copy of the TileMark editor. You cannot add, edit, delete, reorder or mark links as broken from inside Home Assistant. It does not create one entity per link, does not need MQTT, and does not change the existing TileMark add-on's MQTT sensors. It shows only the links belonging to the account whose sync key you enter; groups that other people shared with that account are not part of TileMark's sync API.
 
 A full interactive TileMark page embedded in Home Assistant would be a different design: it would need cross-site cookies or a server-side reverse proxy, and TileMark's strict frame and cross-site rules make that unreliable across browsers. This integration avoids those problems by using TileMark's purpose-built read-only sync API.
 
@@ -94,6 +96,54 @@ Open the TileMark integration entry's menu → **Reconfigure**. You will re-ente
 
 If TileMark returns 401 or 403 for the key, Home Assistant starts a **reauthentication** flow. Create a new sync key on the same TileMark account and enter it there. A key for a different account/server is rejected in that flow; use **Reconfigure** to move the entry instead.
 
+## Entities, refresh action and automations
+
+Each TileMark config entry creates a device named like the entry (**TileMark – Ada**) with these entities:
+
+| Entity | Type | Meaning |
+| --- | --- | --- |
+| **Links** | Sensor | Number of links in this account's own library |
+| **Broken links** | Sensor | Number of links TileMark marked as broken |
+| **Last sync** | Sensor (timestamp) | Last successful answer from the TileMark server, including an `ETag` not-modified answer. It keeps its timestamp while the server is down |
+| **Server reachable** | Binary sensor (connectivity) | On after a successful check; off when the latest check failed |
+| **Refresh** | Button | Fetch the latest links and pictures now |
+
+Entity IDs depend on the entry's device name, for example `sensor.tilemark_ada_links`, `binary_sensor.tilemark_ada_server_reachable` and `button.tilemark_ada_refresh`. Find the actual IDs under **Settings → Devices & services → TileMark → TileMark – Ada**.
+
+While the server is unreachable, the link count sensors become unavailable, **Last sync** keeps the last good timestamp, and **Server reachable** stays available as "off". The Refresh button also stays available so you can retry it.
+
+Refresh from an automation with the button:
+
+```yaml
+actions:
+  - action: button.press
+    target:
+      entity_id: button.tilemark_ada_refresh
+```
+
+Or use the integration's own action; `entry_id` may be omitted when only one TileMark entry exists:
+
+```yaml
+actions:
+  - action: tilemark.refresh
+    data:
+      entry_id: YOUR_CONFIG_ENTRY_ID
+```
+
+The sidebar's **Refresh**, the button and `tilemark.refresh` share one **30-second cooldown per entry**. A too-soon request is rejected; on the page the button and a countdown explain the wait. Automatic server checks and the 15-second page poll are not affected.
+
+### Options: check interval
+
+Open **Settings → Devices & services → TileMark → Configure** and set **Check interval** in minutes. It accepts **1–1440 minutes**, defaults to **5**, and reloads the entry after saving. A shorter interval checks the TileMark server more often; the open page itself polls Home Assistant every 15 seconds, so it will show new data shortly after the coordinator gets it. The page does not ask the server directly.
+
+### Diagnostics
+
+Open **TileMark → ⋮ → Download diagnostics** to save a JSON file containing the server address, whether a sync key is present (not the key), owner and sharing flags, check interval, coordinator success/error type, last successful time and library counts. It deliberately excludes the sync key and all link titles, URLs, descriptions, notes and pictures.
+
+### Owner notice for old entries
+
+If an entry made by version 0.1.0 has no recorded owner, its page shows a yellow notice explaining that every signed-in Home Assistant user can currently view it. Open the integration's menu → **Reconfigure**, re-enter the sync key and save to record yourself as owner, or remove and add the entry again. New entries record their owner automatically. The notice is also returned as `owner_missing` by the state API for this page.
+
 ## How it works
 
 ```
@@ -103,8 +153,11 @@ TileMark server
           ▲
           │  server-side only
 Home Assistant custom integration
-  config flow / reauth / reconfigure
-  DataUpdateCoordinator, every 5 minutes
+  config flow / reauth / reconfigure / options
+  DataUpdateCoordinator, default every 5 minutes (1–1440 configured)
+  entities: 3 sensors, connectivity binary sensor, refresh button
+  service: tilemark.refresh
+  diagnostics download
   sanitizes every server field
   /api/tilemark/state/<entry>     (HA user auth + owner check)
   /api/tilemark/refresh/<entry>   (HA user auth + owner check, POST)
@@ -114,6 +167,7 @@ Home Assistant custom integration
           │  signed-in Home Assistant user (hass.fetchWithAuth)
 TileMark custom sidebar page
   vanilla JavaScript custom element, shadow DOM, no build step
+  polls Home Assistant's cached state every 15 seconds while visible
 ```
 
 Security details:
@@ -142,9 +196,9 @@ These preferences are stored in the browser under `tilemark.viewerPrefs.v1`; the
 
 ## Limitations and notes
 
-- **Read-only.** Use **Open server** for edits.
-- **No sensors or automations.** The existing TileMark add-on's MQTT sensors, if you use them, are separate and are not modified by this integration.
-- **Five-minute freshness.** The page shows the last server snapshot, marked stale after a failed update. The backend checks for changes every five minutes, and you can press **Refresh** for an immediate check. Clicking a link does not write an "opened" record back to the server.
+- **Read-only.** Use **Open server** for edits. The existing TileMark add-on's MQTT sensors, if you use them, are separate and are not modified by this integration.
+- **Freshness.** The page shows the last server snapshot and marks it stale after a failed update. The backend checks on the configured interval; an open, visible page picks up new data within about 15 seconds of it arriving. **Refresh** asks for an immediate check, limited to once per 30 seconds. Clicking a link does not write an "opened" record back to the server.
+- **Refresh limit.** The page button, the Refresh button entity and the `tilemark.refresh` action share the 30-second limit per config entry. Automatic polling is not rate-limited by it.
 - **Pictures** are fetched on demand for cards near the viewport, at most four at a time. They are held as per-tab blob URLs and disappear when the tab/page is closed. If a picture fails, the card shows a coloured initial instead.
 - **Large libraries.** The page renders 120 cards at a time and loads more on demand. The integration accepts up to 20 MiB of sync metadata, 5,000 groups and 50,000 links.
 - **English UI.** The configuration text and sidebar page are currently English only. TileMark content in any language is displayed as supplied by the server.

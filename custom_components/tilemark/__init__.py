@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+from functools import partial
+
+import voluptuous as vol
 from homeassistant.components import frontend, panel_custom
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .api import TileMarkClient
 from .const import (
+    ATTR_ENTRY_ID,
     CONF_API_KEY,
     CONF_BASE_URL,
     DATA_COORDINATORS,
@@ -19,6 +25,7 @@ from .const import (
     PANEL_ASSET_PATH,
     PANEL_ELEMENT,
     PANEL_ICON,
+    SERVICE_REFRESH,
     panel_url_path,
 )
 from .coordinator import TileMarkCoordinator
@@ -34,9 +41,44 @@ from .http import (
 # empty schema removes the "async_setup without CONFIG_SCHEMA" hassfest warning.
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+PLATFORMS: tuple[Platform, ...] = (
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+)
+
+REFRESH_SERVICE_SCHEMA = vol.Schema({vol.Optional(ATTR_ENTRY_ID): cv.string})
+
+
+async def _async_handle_refresh(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Handle the tilemark.refresh action for one entry or the only entry."""
+    entry_id = call.data.get(ATTR_ENTRY_ID)
+    if entry_id:
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != DOMAIN:
+            raise HomeAssistantError(f"No TileMark entry has id {entry_id!r}.")
+    else:
+        entries = hass.config_entries.async_entries(DOMAIN)
+        if not entries:
+            raise HomeAssistantError("No TileMark entry is configured.")
+        if len(entries) > 1:
+            raise HomeAssistantError(
+                "Several TileMark entries exist. Pass entry_id to choose which one to refresh."
+            )
+        entry = entries[0]
+
+    coordinator = hass.data.get(DATA_COORDINATORS, {}).get(entry.entry_id)
+    if coordinator is None:
+        raise HomeAssistantError("The TileMark entry is not loaded.")
+    retry_after = await coordinator.async_manual_refresh()
+    if retry_after:
+        raise HomeAssistantError(
+            f"TileMark was refreshed recently. Try again in {retry_after} seconds."
+        )
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register HTTP views shared by all TileMark config entries."""
+    """Register HTTP views and the refresh action shared by all entries."""
     # Reading a file from disk in the event loop triggers Home Assistant's
     # blocking-call warning. Load the static module in the executor instead.
     panel_body = await hass.async_add_executor_job(PANEL_JS_PATH.read_bytes)
@@ -44,6 +86,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(TileMarkStateView())
     hass.http.register_view(TileMarkRefreshView())
     hass.http.register_view(TileMarkPictureView())
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_REFRESH,
+        partial(_async_handle_refresh, hass),
+        schema=REFRESH_SERVICE_SCHEMA,
+    )
     return True
 
 
@@ -59,11 +107,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data.setdefault(DATA_COORDINATORS, {})[entry.entry_id] = coordinator
 
-    # DataUpdateCoordinator only schedules its interval while at least one
-    # listener exists. This integration has no entities, so register a no-op
-    # listener to keep the five-minute polling alive. Its unsubscriber is
-    # called automatically when the config entry unloads.
+    # Register a no-op listener so polling starts as soon as the coordinator
+    # exists and stays alive independently of the entity platforms. The
+    # entities add their own listeners during the next step.
     entry.async_on_unload(coordinator.async_add_listener(lambda: None))
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     url_path = panel_url_path(entry.entry_id)
     if frontend.async_panel_exists(hass, url_path):
@@ -86,7 +135,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Remove the sidebar page; the coordinator shuts itself down on unload."""
+    """Unload entities, remove the sidebar page and release the coordinator."""
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not unload_ok:
+        return False
     frontend.async_remove_panel(
         hass, panel_url_path(entry.entry_id), warn_if_unknown=False
     )

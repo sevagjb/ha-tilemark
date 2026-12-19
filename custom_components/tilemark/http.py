@@ -68,6 +68,10 @@ def _snapshot(
         "server_url": entry.data[CONF_BASE_URL],
         "updated_at": coordinator.last_success_time or 0,
         "stale": not coordinator.last_update_success,
+        "owner_missing": (
+            not bool(entry.data.get(CONF_OWNER_USER_ID))
+            and not bool(entry.data.get(CONF_ALLOW_ALL_USERS, False))
+        ),
     }
 
 
@@ -142,7 +146,20 @@ class TileMarkRefreshView(HomeAssistantView):
                 status_code=403,
                 message_code="forbidden",
             )
-        await coordinator.async_refresh()
+        retry_after = await coordinator.async_manual_refresh()
+        if retry_after:
+            return self.json(
+                {
+                    "message": "TileMark was refreshed recently.",
+                    "code": "refresh_rate_limited",
+                    "retry_after": retry_after,
+                },
+                status_code=429,
+                headers={
+                    "Cache-Control": "no-store",
+                    "Retry-After": str(retry_after),
+                },
+            )
         return self.json(
             _snapshot(entry, coordinator), headers={"Cache-Control": "no-store"}
         )

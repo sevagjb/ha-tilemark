@@ -11,15 +11,26 @@ CONF_BASE_URL = "base_url"
 CONF_API_KEY = "sync_key"
 CONF_ALLOW_ALL_USERS = "allow_all_users"
 CONF_OWNER_USER_ID = "owner_user_id"
+CONF_SCAN_INTERVAL = "scan_interval_minutes"
 
 DATA_COORDINATORS = "tilemark_coordinators"
+
+DEFAULT_SCAN_INTERVAL_MINUTES = 5
+MIN_SCAN_INTERVAL_MINUTES = 1
+MAX_SCAN_INTERVAL_MINUTES = 24 * 60
+
+MANUAL_REFRESH_COOLDOWN_SECONDS = 30
+PAGE_AUTO_POLL_SECONDS = 15
+
+SERVICE_REFRESH = "refresh"
+ATTR_ENTRY_ID = "entry_id"
 
 PANEL_ELEMENT = "tilemark-panel"
 PANEL_ICON = "mdi:bookmark-multiple"
 PANEL_ASSET_PATH = "/tilemark_static/tilemark-panel.js"
 PANEL_URL_PREFIX = "tilemark-"
 
-UPDATE_INTERVAL = timedelta(minutes=5)
+UPDATE_INTERVAL = timedelta(minutes=DEFAULT_SCAN_INTERVAL_MINUTES)
 REQUEST_TIMEOUT = 30
 PICTURE_TIMEOUT = 60
 

@@ -1,0 +1,10 @@
+refresh:
+  name: Refresh library
+  description: Fetch the latest links and pictures from the configured TileMark server now.
+  fields:
+    entry_id:
+      name: TileMark entry
+      description: The config entry to refresh. Optional when only one TileMark entry is configured.
+      required: false
+      selector:
+        text:

@@ -8,12 +8,20 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.components.http import KEY_HASS_USER
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.http import current_request
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -31,9 +39,13 @@ from .const import (
     CONF_API_KEY,
     CONF_BASE_URL,
     CONF_OWNER_USER_ID,
+    CONF_SCAN_INTERVAL,
     DOMAIN,
+    MAX_SCAN_INTERVAL_MINUTES,
+    MIN_SCAN_INTERVAL_MINUTES,
     NAME,
 )
+from .coordinator import scan_interval_minutes
 from .model import SyncLibrary, normalize_base_url
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,6 +117,12 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
     """Connect to an existing TileMark server with a sync key."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> TileMarkOptionsFlow:
+        """Return the options flow for the polling interval."""
+        return TileMarkOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -278,4 +296,37 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                 }
             ),
             errors=errors,
+        )
+
+
+class TileMarkOptionsFlow(OptionsFlowWithReload):
+    """Change how often the TileMark server is checked for changes."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show and save the check interval."""
+        if user_input is not None:
+            return self.async_create_entry(
+                data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
+            )
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_SCAN_INTERVAL,
+                        default=scan_interval_minutes(self.config_entry),
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=MIN_SCAN_INTERVAL_MINUTES,
+                            max=MAX_SCAN_INTERVAL_MINUTES,
+                            step=1,
+                            mode=NumberSelectorMode.BOX,
+                            unit_of_measurement="minutes",
+                        )
+                    )
+                }
+            ),
         )

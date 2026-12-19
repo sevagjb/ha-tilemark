@@ -15,6 +15,8 @@ const TILEMARK_ELEMENT = "tilemark-panel";
 const PAGE_SIZE = 120;
 const PICTURE_CONCURRENCY = 4;
 const PREFS_KEY = "tilemark.viewerPrefs.v1";
+const AUTO_POLL_MS = 15000;
+const MANUAL_REFRESH_COOLDOWN_MS = 30000;
 
 const DEFAULT_PREFS = Object.freeze({
   style: "classic",
@@ -113,7 +115,7 @@ const STYLES = `
   .btn.spinning svg { animation: tm-spin .9s linear infinite; }
   .btn:focus-visible, .gitem:focus-visible, .card:focus-visible, .seg button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   @keyframes tm-spin { to { transform: rotate(360deg); } }
-  .banner-wrap { max-width: var(--maxw); margin: 12px auto 0; padding: 0 20px; }
+  .banner-wrap { display: flex; flex-direction: column; gap: 8px; max-width: var(--maxw); margin: 12px auto 0; padding: 0 20px; }
   .banner { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); border-radius: 10px; font-size: 13px; line-height: 1.45; color: var(--text); }
   .banner.error { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); background: color-mix(in srgb, var(--danger) 9%, var(--panel)); }
   .banner > span { display: inline-flex; color: var(--muted); flex: none; padding-top: 1px; }
@@ -442,6 +444,16 @@ class TileMarkPanel extends HTMLElement {
     this._activePictures = 0;
     this._pictureGeneration = 0;
     this._imageObserver = null;
+    this._refreshing = false;
+    this._autoTimer = null;
+    this._cooldownTimer = null;
+    this._refreshCooldownUntil = 0;
+    this._autoFetching = false;
+    this._onVisibilityChange = () => {
+      if (this.ownerDocument.hidden) return;
+      this._updateRefreshButton();
+      this._autoUpdate();
+    };
     this._onColorSchemeChange = () => {
       if (this._prefs.theme === "system") this._applyPreferences();
     };
@@ -464,7 +476,7 @@ class TileMarkPanel extends HTMLElement {
       }
     };
 
-    this._refreshBtn.addEventListener("click", () => this._load(true));
+    this._refreshBtn.addEventListener("click", () => this._manualRefresh());
     this._search.addEventListener("input", () => this._onSearch());
     this._moreBtn.addEventListener("click", () => {
       this._limit += PAGE_SIZE;
@@ -543,6 +555,12 @@ class TileMarkPanel extends HTMLElement {
       this._groupFilter = "all";
       this._limit = PAGE_SIZE;
       this._collapsedGroups.clear();
+      this._stopAutoUpdate();
+      this._clearCooldownTimer();
+      this._refreshCooldownUntil = 0;
+      this._refreshing = false;
+      this._autoFetching = false;
+      this._busy = false;
       if (this._search) this._search.value = "";
       this._resetPictures();
       this._renderState("loading");
@@ -561,13 +579,18 @@ class TileMarkPanel extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener("keydown", this._onKeydown);
+    this.ownerDocument.addEventListener("visibilitychange", this._onVisibilityChange);
     if (this._mediaQuery) {
       if (typeof this._mediaQuery.addEventListener === "function") this._mediaQuery.addEventListener("change", this._onColorSchemeChange);
       else if (typeof this._mediaQuery.addListener === "function") this._mediaQuery.addListener(this._onColorSchemeChange);
     }
     if (this._wasDisconnected) {
       this._wasDisconnected = false;
-      if (this._data) this._renderLibrary();
+      if (this._data) {
+        this._renderLibrary();
+        this._startAutoUpdate();
+        if (this._cooldownRemaining() > 0) this._startRefreshCooldown(this._cooldownRemaining());
+      }
     }
     this._maybeLoad();
   }
@@ -575,6 +598,9 @@ class TileMarkPanel extends HTMLElement {
   disconnectedCallback() {
     this._wasDisconnected = true;
     window.removeEventListener("keydown", this._onKeydown);
+    this.ownerDocument.removeEventListener("visibilitychange", this._onVisibilityChange);
+    this._stopAutoUpdate();
+    this._clearCooldownTimer();
     if (this._mediaQuery) {
       if (typeof this._mediaQuery.removeEventListener === "function") this._mediaQuery.removeEventListener("change", this._onColorSchemeChange);
       else if (typeof this._mediaQuery.removeListener === "function") this._mediaQuery.removeListener(this._onColorSchemeChange);
@@ -644,6 +670,93 @@ class TileMarkPanel extends HTMLElement {
     this._settingsBtn.focus();
   }
 
+  _startAutoUpdate() {
+    if (this._autoTimer || !this.isConnected) return;
+    this._autoTimer = window.setInterval(() => {
+      if (this.isConnected && !this.ownerDocument.hidden) this._autoUpdate();
+    }, AUTO_POLL_MS);
+  }
+
+  _stopAutoUpdate() {
+    if (!this._autoTimer) return;
+    window.clearInterval(this._autoTimer);
+    this._autoTimer = null;
+  }
+
+  _clearCooldownTimer() {
+    if (!this._cooldownTimer) return;
+    window.clearTimeout(this._cooldownTimer);
+    this._cooldownTimer = null;
+  }
+
+  _cooldownRemaining() {
+    return Math.max(0, this._refreshCooldownUntil - Date.now());
+  }
+
+  _updateRefreshButton() {
+    const remaining = this._cooldownRemaining();
+    const refreshing = Boolean(this._refreshing);
+    this._refreshBtn.classList.toggle("spinning", refreshing);
+    this._refreshBtn.disabled = !this._data || refreshing || this._busy || remaining > 0;
+    this._refreshBtn.setAttribute("aria-busy", refreshing ? "true" : "false");
+    if (refreshing || (this._busy && this._data)) {
+      this._refreshBtn.title = "Refreshing from your TileMark server…";
+    } else if (remaining > 0) {
+      this._refreshBtn.title = `Refresh is available again in ${Math.ceil(remaining / 1000)} seconds`;
+    } else {
+      this._refreshBtn.title = "Refresh from your TileMark server";
+    }
+  }
+
+  _startRefreshCooldown(milliseconds) {
+    this._refreshCooldownUntil = Date.now() + Math.max(0, milliseconds);
+    this._clearCooldownTimer();
+    const delay = this._cooldownRemaining();
+    if (delay > 0) {
+      this._cooldownTimer = window.setTimeout(() => {
+        this._cooldownTimer = null;
+        this._updateRefreshButton();
+      }, delay + 50);
+    }
+    this._updateRefreshButton();
+  }
+
+  async _manualRefresh() {
+    if (this._busy || !this._data) return;
+    if (this._cooldownRemaining() > 0) {
+      this._updateRefreshButton();
+      return;
+    }
+    // Apply the cooldown before the request. The server enforces the same
+    // 30-second window, so a page reload or another browser cannot bypass it.
+    this._startRefreshCooldown(MANUAL_REFRESH_COOLDOWN_MS);
+    await this._load(true);
+  }
+
+  async _autoUpdate() {
+    if (!this._data || !this._entryId || !this._hass || this._busy || this._autoFetching) return;
+    if (this.ownerDocument.hidden) return;
+    const entryId = this._entryId;
+    this._autoFetching = true;
+    try {
+      const data = await this._request(`/api/tilemark/state/${encodeURIComponent(entryId)}`, {});
+      if (entryId !== this._entryId || this._busy || !this._validSnapshot(data)) return;
+      if (JSON.stringify(data) === JSON.stringify(this._data)) return;
+      this._data = data;
+      this._notice = null;
+      this._error = null;
+      this._prepareData();
+      this._renderChrome();
+      this._renderBanner();
+      this._renderLibrary();
+    } catch (_) {
+      // Background polling is best-effort. A manual Refresh reports errors.
+    } finally {
+      this._autoFetching = false;
+      this._updateRefreshButton();
+    }
+  }
+
   _maybeLoad() {
     if (!this._requested && this._entryId && this._hass && this.isConnected) {
       this._requested = true;
@@ -673,6 +786,12 @@ class TileMarkPanel extends HTMLElement {
     if (!response.ok) {
       const error = new Error(`Request failed with HTTP ${response.status}`);
       error.status = response.status;
+      try {
+        const retryAfter = Number(response.headers && response.headers.get ? response.headers.get("Retry-After") : NaN);
+        if (Number.isFinite(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
+      } catch (_) {
+        // A missing or invalid Retry-After header does not change the error.
+      }
       throw error;
     }
     return response.json();
@@ -687,9 +806,11 @@ class TileMarkPanel extends HTMLElement {
       this._renderState("loading");
     }
     this._setRefreshing(true);
+    const entryId = this._entryId;
     try {
-      const path = `/api/tilemark/${refresh ? "refresh" : "state"}/${encodeURIComponent(this._entryId)}`;
+      const path = `/api/tilemark/${refresh ? "refresh" : "state"}/${encodeURIComponent(entryId)}`;
       const data = await this._request(path, refresh ? { method: "POST" } : {});
+      if (entryId !== this._entryId) return;
       if (!this._validSnapshot(data)) throw new Error("Home Assistant returned an unexpected page payload.");
       const firstLoad = !this._data;
       this._data = data;
@@ -701,7 +822,12 @@ class TileMarkPanel extends HTMLElement {
       this._renderState(null);
       this._renderBanner();
       this._renderLibrary();
+      this._startAutoUpdate();
     } catch (error) {
+      if (entryId !== this._entryId) return;
+      if (error && error.status === 429) {
+        this._startRefreshCooldown((error.retryAfter || MANUAL_REFRESH_COOLDOWN_MS / 1000) * 1000);
+      }
       if (this._data) {
         this._notice = { kind: "error", text: this._describeError(error, true) };
         this._renderBanner();
@@ -711,8 +837,10 @@ class TileMarkPanel extends HTMLElement {
         this._renderChrome();
       }
     } finally {
-      this._busy = false;
-      this._setRefreshing(false);
+      if (entryId === this._entryId) {
+        this._busy = false;
+        this._setRefreshing(false);
+      }
     }
   }
 
@@ -741,6 +869,10 @@ class TileMarkPanel extends HTMLElement {
     }
     if (status === 0) {
       return "Home Assistant could not be reached. Check that this page is still open in Home Assistant and try again.";
+    }
+    if (status === 429) {
+      const seconds = error && error.retryAfter ? ` Try again in ${error.retryAfter} seconds.` : " Try again in about 30 seconds.";
+      return `Refresh is limited to once every 30 seconds.${seconds}`;
     }
     return `${prefix}TileMark did not answer with usable data. Check that the server is running, then press Refresh. If this keeps happening, open the TileMark integration in Home Assistant for its status.`;
   }
@@ -792,7 +924,6 @@ class TileMarkPanel extends HTMLElement {
 
   _renderChrome() {
     const data = this._data;
-    this._refreshBtn.disabled = !data || this._busy;
     this._refreshBtn.hidden = !data;
     this._serverLink.hidden = !data;
     this._searchWrap.hidden = !data;
@@ -801,6 +932,7 @@ class TileMarkPanel extends HTMLElement {
       this._subtitle.textContent = "Read-only view";
       this._serverLink.removeAttribute("href");
       this._settingsBtn.setAttribute("aria-expanded", "false");
+      this._updateRefreshButton();
       return;
     }
     this._subtitle.textContent = `Read-only · @${data.username}`;
@@ -809,15 +941,12 @@ class TileMarkPanel extends HTMLElement {
       this._serverLink.hidden = true;
       this._serverLink.removeAttribute("href");
     }
+    this._updateRefreshButton();
   }
 
   _setRefreshing(refreshing) {
-    this._refreshBtn.classList.toggle("spinning", refreshing);
-    this._refreshBtn.disabled = refreshing || !this._data;
-    this._refreshBtn.setAttribute("aria-busy", refreshing ? "true" : "false");
-    this._refreshBtn.title = refreshing && this._data
-      ? "Refreshing from your TileMark server…"
-      : "Refresh from your TileMark server";
+    this._refreshing = Boolean(refreshing);
+    this._updateRefreshButton();
   }
 
   _prepareData() {
@@ -1348,25 +1477,38 @@ class TileMarkPanel extends HTMLElement {
 
   _renderBanner() {
     const data = this._data;
-    const banner = this._notice || (data && data.stale ? {
-      kind: "warning",
-      text: "Showing the last loaded links. TileMark could not be reached on the latest refresh, so this page may be out of date.",
-    } : null);
+    const banners = [];
+    if (data && data.owner_missing) {
+      banners.push({
+        kind: "owner",
+        text: "This TileMark entry comes from an older version and has no recorded owner, so every signed-in Home Assistant user can view it. Open the integration menu → Reconfigure, enter the sync key again and save to assign it to you.",
+      });
+    }
+    if (this._notice) banners.push(this._notice);
+    if (data && data.stale) {
+      banners.push({
+        kind: "stale",
+        text: "Showing the last loaded links. TileMark could not be reached on the latest refresh, so this page may be out of date.",
+      });
+    }
     this._bannerWrap.replaceChildren();
-    if (!banner) {
+    if (!banners.length) {
       this._bannerWrap.hidden = true;
       return;
     }
     this._bannerWrap.hidden = false;
-    const box = document.createElement("div");
-    box.className = `banner${banner.kind === "error" ? " error" : ""}`;
-    box.setAttribute("role", "status");
-    const icon = document.createElement("span");
-    icon.innerHTML = ICONS.warning;
-    const copy = document.createElement("div");
-    copy.textContent = banner.text;
-    box.append(icon, copy);
-    this._bannerWrap.append(box);
+    for (const banner of banners) {
+      const box = document.createElement("div");
+      box.className = `banner${banner.kind === "error" ? " error" : ""}`;
+      box.dataset.kind = banner.kind;
+      box.setAttribute("role", "status");
+      const icon = document.createElement("span");
+      icon.innerHTML = ICONS.warning;
+      const copy = document.createElement("div");
+      copy.textContent = banner.text;
+      box.append(icon, copy);
+      this._bannerWrap.append(box);
+    }
   }
 
   _formatUpdated(timestamp) {

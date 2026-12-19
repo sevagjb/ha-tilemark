@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
-from time import time
+import math
+from datetime import timedelta
+from time import monotonic, time
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -17,10 +19,27 @@ from .api import (
     TileMarkInvalidResponse,
     TileMarkSyncUnavailable,
 )
-from .const import DOMAIN, UPDATE_INTERVAL
+from .const import (
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL_MINUTES,
+    DOMAIN,
+    MANUAL_REFRESH_COOLDOWN_SECONDS,
+    MAX_SCAN_INTERVAL_MINUTES,
+    MIN_SCAN_INTERVAL_MINUTES,
+)
 from .model import SyncLibrary
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def scan_interval_minutes(entry: ConfigEntry) -> int:
+    """Return the configured polling interval in whole minutes."""
+    value = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return DEFAULT_SCAN_INTERVAL_MINUTES
+    if not MIN_SCAN_INTERVAL_MINUTES <= value <= MAX_SCAN_INTERVAL_MINUTES:
+        return DEFAULT_SCAN_INTERVAL_MINUTES
+    return value
 
 
 class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):
@@ -34,11 +53,12 @@ class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):
             _LOGGER,
             config_entry=entry,
             name=f"{DOMAIN} ({entry.title})",
-            update_interval=UPDATE_INTERVAL,
+            update_interval=timedelta(minutes=scan_interval_minutes(entry)),
             always_update=False,
         )
         self.client = client
         self._etag = ""
+        self._last_manual_refresh: float | None = None
         self.last_success_time: float | None = None
 
     async def _async_update_data(self) -> SyncLibrary:
@@ -67,6 +87,24 @@ class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):
             raise UpdateFailed("TileMark returned an empty library unexpectedly.")
         self._etag = fetched.etag
         return fetched.library
+
+    async def async_manual_refresh(self) -> int:
+        """Refresh now, throttled to one manual request per cooldown period.
+
+        Returns zero when the refresh ran, otherwise the whole seconds still
+        left before another manual refresh is allowed. The timestamp is set
+        before awaiting so simultaneous requests cannot both pass the check.
+        """
+        now = monotonic()
+        if self._last_manual_refresh is not None:
+            remaining = MANUAL_REFRESH_COOLDOWN_SECONDS - (
+                now - self._last_manual_refresh
+            )
+            if remaining > 0:
+                return math.ceil(remaining)
+        self._last_manual_refresh = now
+        await self.async_refresh()
+        return 0
 
     @property
     def thumbnail_names(self) -> frozenset[str]:
