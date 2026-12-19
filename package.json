@@ -1,6 +1,6 @@
 {
   "name": "ha-tilemark",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Frontend tests for the TileMark Home Assistant custom integration",
   "scripts": {
