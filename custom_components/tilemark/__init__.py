@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.components import frontend, panel_custom
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
@@ -13,6 +14,7 @@ from .const import (
     CONF_API_KEY,
     CONF_BASE_URL,
     DATA_COORDINATORS,
+    DOMAIN,
     NAME,
     PANEL_ASSET_PATH,
     PANEL_ELEMENT,
@@ -27,6 +29,10 @@ from .http import (
     TileMarkRefreshView,
     TileMarkStateView,
 )
+
+# This integration is configured only through config entries. Declaring the
+# empty schema removes the "async_setup without CONFIG_SCHEMA" hassfest warning.
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:

@@ -10,7 +10,7 @@
           "allow_all_users": "Allow all Home Assistant users to view this library"
         },
         "data_description": {
-          "base_url": "For example https://links.example.com. Include a path prefix if a reverse proxy uses one.",
+          "base_url": "Enter the full server address, including a path prefix if a reverse proxy uses one.",
           "sync_key": "Starts with tmsync_. It can read this account's own links, groups, notes and pictures, but cannot change anything.",
           "allow_all_users": "Off by default: only the Home Assistant user who adds this integration can load the page. On: every Home Assistant user who can open the sidebar page can see this library."
         }
