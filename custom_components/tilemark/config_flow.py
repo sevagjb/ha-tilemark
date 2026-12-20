@@ -39,12 +39,13 @@ from .const import (
     CONF_BASE_URL,
     CONF_OWNER_USER_ID,
     CONF_SCAN_INTERVAL,
+    CONF_SIDEBAR_TITLE,
     DOMAIN,
     MAX_SCAN_INTERVAL_MINUTES,
     MIN_SCAN_INTERVAL_MINUTES,
     NAME,
 )
-from .coordinator import scan_interval_minutes
+from .coordinator import clean_sidebar_title, scan_interval_minutes, sidebar_title
 from .model import SyncLibrary, normalize_base_url
 from .session import async_create_tilemark_session
 
@@ -306,24 +307,43 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class TileMarkOptionsFlow(OptionsFlowWithReload):
-    """Change how often the TileMark server is checked for changes."""
+    """Change the sidebar name and how often TileMark is checked."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Show and save the check interval."""
+        """Show and save the sidebar name and the check interval."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(
-                data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
-            )
+            try:
+                title = clean_sidebar_title(user_input.get(CONF_SIDEBAR_TITLE, ""))
+            except ValueError:
+                errors[CONF_SIDEBAR_TITLE] = "sidebar_title_too_long"
+            else:
+                return self.async_create_entry(
+                    data={
+                        CONF_SIDEBAR_TITLE: title,
+                        CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                    }
+                )
 
+        current = user_input or {}
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
                 {
+                    vol.Optional(
+                        CONF_SIDEBAR_TITLE,
+                        default=current.get(
+                            CONF_SIDEBAR_TITLE, sidebar_title(self.config_entry)
+                        ),
+                    ): TextSelector(),
                     vol.Required(
                         CONF_SCAN_INTERVAL,
-                        default=scan_interval_minutes(self.config_entry),
+                        default=current.get(
+                            CONF_SCAN_INTERVAL,
+                            scan_interval_minutes(self.config_entry),
+                        ),
                     ): NumberSelector(
                         NumberSelectorConfig(
                             min=MIN_SCAN_INTERVAL_MINUTES,
@@ -332,7 +352,8 @@ class TileMarkOptionsFlow(OptionsFlowWithReload):
                             mode=NumberSelectorMode.BOX,
                             unit_of_measurement="minutes",
                         )
-                    )
+                    ),
                 }
             ),
+            errors=errors,
         )

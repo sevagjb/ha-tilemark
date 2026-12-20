@@ -21,10 +21,13 @@ from .api import (
 )
 from .const import (
     CONF_SCAN_INTERVAL,
+    CONF_SIDEBAR_TITLE,
+    DEFAULT_SIDEBAR_TITLE,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
     MANUAL_REFRESH_COOLDOWN_SECONDS,
     MAX_SCAN_INTERVAL_MINUTES,
+    MAX_SIDEBAR_TITLE_LENGTH,
     MIN_SCAN_INTERVAL_MINUTES,
 )
 from .model import SyncLibrary
@@ -40,6 +43,30 @@ def scan_interval_minutes(entry: ConfigEntry) -> int:
     if not MIN_SCAN_INTERVAL_MINUTES <= value <= MAX_SCAN_INTERVAL_MINUTES:
         return DEFAULT_SCAN_INTERVAL_MINUTES
     return value
+
+
+def clean_sidebar_title(value: object) -> str:
+    """Return a usable sidebar name: trimmed, single-line and not too long.
+
+    An empty or invalid value means the default name. Raises ValueError for a
+    name that is longer than MAX_SIDEBAR_TITLE_LENGTH characters.
+    """
+    if not isinstance(value, str):
+        return DEFAULT_SIDEBAR_TITLE
+    title = " ".join(value.split())
+    if not title:
+        return DEFAULT_SIDEBAR_TITLE
+    if len(title) > MAX_SIDEBAR_TITLE_LENGTH:
+        raise ValueError("The sidebar name is too long.")
+    return title
+
+
+def sidebar_title(entry: ConfigEntry) -> str:
+    """Return the sidebar name chosen in the options, or the default."""
+    try:
+        return clean_sidebar_title(entry.options.get(CONF_SIDEBAR_TITLE))
+    except ValueError:
+        return DEFAULT_SIDEBAR_TITLE
 
 
 class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):

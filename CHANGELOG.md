@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.3
+
+Choose the sidebar name, and the TileMark sidebar icon no longer stays blank.
+
+### New
+
+- **Sidebar name.** **Configure** has a new **Sidebar name** field. The page is now called **TileMark** by default instead of **TileMark – username**; type any name up to 50 characters, such as **TileMark Apps**. Each account can have its own name. The entry's title on the integrations page does not change.
+
+### Fixed
+
+- **Blank sidebar icon.** Home Assistant loads the `tilemark:logo` icon script next to the app. When the sidebar was drawn first, Home Assistant gave up on the icon and left an empty space. The script now redraws the TileMark icon once it has loaded.
+
 ## 0.4.2
 
 A TileMark icon in the sidebar, a menu button on every narrow screen, and tidier entities.

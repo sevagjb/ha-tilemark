@@ -14,7 +14,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## What it does
 
-- Adds one sidebar page per configured TileMark account, named like **TileMark – Ada**.
+- Adds one sidebar page per configured TileMark account, named **TileMark** by default. You can rename it under **Configure** (for example **TileMark Apps**).
 - Follows TileMark's original look: the same **Classic** and **Workshop** colour styles, **Auto/Light/Dark** modes, **Side panel** and **Sections** layouts, and **Extra small / Small / Medium / Large** tile sizes.
 - Shows that account's own groups, subgroups, links, titles, notes, descriptions, pinned state, broken-link label and pictures.
 - Has TileMark's side-panel group list with counts, subgroups, **Broken links**, **Favourites** and **All links** views.
@@ -79,7 +79,7 @@ Enter:
 | Sync key | The `tmsync_...` key created above. |
 | Allow all Home Assistant users to view this library | **Off by default.** |
 
-The integration checks the address and key with one read-only `GET /api/sync` request. On success the sidebar page appears immediately as **TileMark – username**; you do not need to recreate the TileMark account or touch the add-on.
+The integration checks the address and key with one read-only `GET /api/sync` request. On success the sidebar page appears immediately as **TileMark**; you do not need to recreate the TileMark account or touch the add-on.
 
 ### Who can see it
 
@@ -140,9 +140,11 @@ actions:
 
 The sidebar's **Refresh**, the button and `tilemark.refresh` share one **30-second cooldown per entry**. A too-soon request is rejected; on the page the button and a countdown explain the wait. Automatic server checks and the 15-second page poll are not affected. Interactive calls from a signed-in Home Assistant user must have the same owner/sharing access as the page; another user cannot refresh an entry they cannot view. An automation or internal call without a user context is allowed.
 
-### Options: check interval
+### Options: sidebar name and check interval
 
-Open **Settings → Devices & services → TileMark → Configure** and set **Check interval** in minutes. It accepts **1–1440 minutes**, defaults to **5**, and reloads the entry after saving. A shorter interval checks the TileMark server more often; the open page itself polls Home Assistant every 15 seconds, so it will show new data shortly after the coordinator gets it. The page does not ask the server directly.
+Open **Settings → Devices & services → TileMark → Configure** and set **Sidebar name** to choose how this page is called in the sidebar, up to 50 characters. Leave it empty for **TileMark**. With several TileMark accounts, give each page its own name. The integration entry itself keeps its **TileMark – username** title on the integrations page.
+
+In the same screen, set **Check interval** in minutes. It accepts **1–1440 minutes**, defaults to **5**, and reloads the entry after saving. A shorter interval checks the TileMark server more often; the open page itself polls Home Assistant every 15 seconds, so it will show new data shortly after the coordinator gets it. The page does not ask the server directly.
 
 ### Diagnostics
 
@@ -192,7 +194,7 @@ Security details:
 
 ## Icons
 
-- **Sidebar:** the integration registers a small icon set, `tilemark`, in the Home Assistant frontend. Its one icon, `tilemark:logo`, is the TileMark tile grid with the bookmark ribbon as a single monochrome shape, so it takes the sidebar's theme colour like any `mdi:` icon. You can also use `tilemark:logo` as an icon in dashboards. The script (`/tilemark_static/tilemark-iconset.js`) is public and contains only that shape. The source drawing is in [`docs/tilemark-mono-icon.svg`](docs/tilemark-mono-icon.svg).
+- **Sidebar:** the integration registers a small icon set, `tilemark`, in the Home Assistant frontend. Its one icon, `tilemark:logo`, is the TileMark tile grid with the bookmark ribbon as a single monochrome shape, so it takes the sidebar's theme colour like any `mdi:` icon. You can also use `tilemark:logo` as an icon in dashboards. The script (`/tilemark_static/tilemark-iconset.js`) is public and contains only that shape. Home Assistant loads it alongside the app; if the sidebar is drawn before it arrives, the script redraws the TileMark icon itself. After updating, restart Home Assistant and reload the browser (Ctrl+Shift+R, or **Reset frontend cache** in the Companion app) so the page picks up the script. The source drawing is in [`docs/tilemark-mono-icon.svg`](docs/tilemark-mono-icon.svg).
 - **Integrations page, Marketplace and devices:** the colour icon ships in `custom_components/tilemark/brand/` (`icon.png`/`logo.png` at 256 px and `icon@2x.png`/`logo@2x.png` at 512 px). Home Assistant 2026.3 and newer read these directly; nothing needs to be registered in the Home Assistant brands repository. The source drawing is in [`docs/tilemark-icon.svg`](docs/tilemark-icon.svg).
 
 ## Appearance
