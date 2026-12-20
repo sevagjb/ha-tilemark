@@ -54,14 +54,19 @@
     "step": {
       "init": {
         "title": "TileMark options",
-        "description": "Choose how often Home Assistant checks your TileMark server for changes. The open sidebar page updates automatically when new data arrives.",
+        "description": "Choose the name of the TileMark page in the sidebar and how often Home Assistant checks your TileMark server for changes. The open sidebar page updates automatically when new data arrives.",
         "data": {
+          "sidebar_title": "Sidebar name",
           "scan_interval_minutes": "Check interval"
         },
         "data_description": {
+          "sidebar_title": "The name shown for this TileMark page in the Home Assistant sidebar, up to 50 characters. Leave it empty to use \"TileMark\".",
           "scan_interval_minutes": "Minutes between checks, from 1 to 1440. The default is 5. Each check uses a conditional request and does not download unchanged links."
         }
       }
+    },
+    "error": {
+      "sidebar_title_too_long": "Use a sidebar name of at most 50 characters."
     }
   },
   "services": {

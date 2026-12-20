@@ -39,6 +39,7 @@ from custom_components.tilemark.const import (
     CONF_BASE_URL,
     CONF_OWNER_USER_ID,
     CONF_SCAN_INTERVAL,
+    CONF_SIDEBAR_TITLE,
     DATA_COORDINATORS,
     DOMAIN,
     ICONSET_ASSET_PATH,
@@ -326,7 +327,8 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     assert panel.sidebar_icon == "tilemark:logo"
     # The icon set that defines "tilemark:logo" loads on every frontend page.
     assert ICONSET_ASSET_PATH in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls
-    assert panel.sidebar_title == "TileMark – Ada"
+    # The sidebar name no longer repeats the TileMark username by default.
+    assert panel.sidebar_title == "TileMark"
     assert panel.require_admin is False
     assert panel.config["entry_id"] == entry.entry_id
     assert panel.config["_panel_custom"]["name"] == PANEL_ELEMENT
@@ -727,6 +729,7 @@ async def test_options_flow_changes_polling_interval(
     entry = hass.config_entries.async_get_entry(entry.entry_id)
     assert entry is not None
     assert entry.options[CONF_SCAN_INTERVAL] == 17
+    assert entry.options[CONF_SIDEBAR_TITLE] == "TileMark"
     assert entry.state is ConfigEntryState.LOADED
     coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
     assert coordinator is not old_coordinator
@@ -1046,3 +1049,42 @@ async def test_turning_sharing_off_removes_link_count_sensors(
     assert _entity_entry_for(hass, entry, "links") is None
     assert _entity_entry_for(hass, entry, "broken_links") is None
     assert _entity_entry_for(hass, entry, "last_sync") is not None
+
+
+async def test_options_flow_sets_the_sidebar_name(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    panels = hass.data[frontend.DATA_PANELS]
+    assert panels[panel_url_path(entry.entry_id)].sidebar_title == "TileMark"
+
+    # Too long: the form comes back with an error and nothing is saved.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SIDEBAR_TITLE: "x" * 51, CONF_SCAN_INTERVAL: 5}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_SIDEBAR_TITLE: "sidebar_title_too_long"}
+
+    # Extra spaces are tidied and the page is renamed after the reload.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SIDEBAR_TITLE: "  TileMark   Apps ", CONF_SCAN_INTERVAL: 5}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_SIDEBAR_TITLE] == "TileMark Apps"
+    panels = hass.data[frontend.DATA_PANELS]
+    assert panels[panel_url_path(entry.entry_id)].sidebar_title == "TileMark Apps"
+    # The entry's own title (integrations page) is unchanged.
+    assert entry.title == "TileMark – Ada"
+
+    # An empty name goes back to the default.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SIDEBAR_TITLE: "   ", CONF_SCAN_INTERVAL: 5}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    panels = hass.data[frontend.DATA_PANELS]
+    assert panels[panel_url_path(entry.entry_id)].sidebar_title == "TileMark"

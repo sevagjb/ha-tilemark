@@ -21,7 +21,6 @@ from .const import (
     CONF_BASE_URL,
     DATA_COORDINATORS,
     DOMAIN,
-    NAME,
     ICONSET_ASSET_PATH,
     PANEL_ASSET_PATH,
     PANEL_ELEMENT,
@@ -29,7 +28,7 @@ from .const import (
     SERVICE_REFRESH,
     panel_url_path,
 )
-from .coordinator import TileMarkCoordinator
+from .coordinator import TileMarkCoordinator, sidebar_title
 from .http import (
     ICONSET_JS_PATH,
     PANEL_JS_PATH,
@@ -137,7 +136,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         frontend_url_path=url_path,
         webcomponent_name=PANEL_ELEMENT,
-        sidebar_title=f"{NAME} – {coordinator.data.username}",
+        sidebar_title=sidebar_title(entry),
         sidebar_icon=PANEL_ICON,
         module_url=PANEL_ASSET_PATH,
         embed_iframe=False,
