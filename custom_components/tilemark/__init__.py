@@ -22,6 +22,7 @@ from .const import (
     DATA_COORDINATORS,
     DOMAIN,
     NAME,
+    ICONSET_ASSET_PATH,
     PANEL_ASSET_PATH,
     PANEL_ELEMENT,
     PANEL_ICON,
@@ -30,7 +31,9 @@ from .const import (
 )
 from .coordinator import TileMarkCoordinator
 from .http import (
+    ICONSET_JS_PATH,
     PANEL_JS_PATH,
+    TileMarkIconsetAssetView,
     TileMarkPanelAssetView,
     TileMarkPictureView,
     TileMarkRefreshView,
@@ -89,6 +92,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # blocking-call warning. Load the static module in the executor instead.
     panel_body = await hass.async_add_executor_job(PANEL_JS_PATH.read_bytes)
     hass.http.register_view(TileMarkPanelAssetView(panel_body))
+    # The "tilemark:" icon set must be in the frontend before the sidebar
+    # draws, so load it on every page rather than only inside the panel.
+    iconset_body = await hass.async_add_executor_job(ICONSET_JS_PATH.read_bytes)
+    hass.http.register_view(TileMarkIconsetAssetView(iconset_body))
+    frontend.add_extra_js_url(hass, ICONSET_ASSET_PATH)
     hass.http.register_view(TileMarkStateView())
     hass.http.register_view(TileMarkRefreshView())
     hass.http.register_view(TileMarkPictureView())

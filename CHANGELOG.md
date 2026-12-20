@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.2
+
+A TileMark icon in the sidebar, a menu button on every narrow screen, and tidier entities.
+
+### New
+
+- **TileMark sidebar icon.** The sidebar now shows a monochrome TileMark icon (the tile grid with the bookmark ribbon) instead of the generic bookmark icon. It is registered as `tilemark:logo` and follows the Home Assistant theme colour; it can also be used in dashboards.
+- **Sharper brand icon.** `icon@2x.png` and `logo@2x.png` (512 px) for high-resolution screens on the integrations page and in the Marketplace.
+
+### Fixed
+
+- **The ☰ menu button appears whenever Home Assistant hides its sidebar.** It used a fixed 760 px width, so tablets and split windows between 761 and 870 px wide, and wide screens with the sidebar set to always hidden, had no way to open the navigation drawer. It now follows Home Assistant's own narrow and sidebar settings.
+- **Turning sharing off removes the link-count sensors.** **Links** and **Broken links** used to stay behind as "no longer provided" entities that every Home Assistant user could still see. They are now deleted from the entity list when an entry is private.
+
+### Changed
+
+- The README explains how to rename the generic **TileMark** device when you add several accounts.
+
 ## 0.4.1
 
 Fixes adding a new TileMark entry or refreshing a larger library when TileMark is behind a proxy that sends a chunked compressed response (for example Cloudflare with zstd).
