@@ -67,7 +67,8 @@ class TileMarkClient:
 
     The key is only ever placed in an Authorization header sent to the exact
     base URL the user configured. Redirects are never followed, so a redirect
-    cannot carry the key to another host. No cookies are read or stored.
+    cannot carry the key to another host. The caller supplies a dedicated
+    session with a dummy cookie jar, so cookies are never stored or sent.
     """
 
     def __init__(

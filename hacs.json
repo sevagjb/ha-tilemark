@@ -1,4 +1,5 @@
 {
   "name": "TileMark",
-  "render_readme": true
+  "render_readme": true,
+  "homeassistant": "2026.12.0"
 }

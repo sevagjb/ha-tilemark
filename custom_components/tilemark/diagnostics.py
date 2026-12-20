@@ -11,7 +11,6 @@ from homeassistant.core import HomeAssistant
 from .const import (
     CONF_ALLOW_ALL_USERS,
     CONF_API_KEY,
-    CONF_BASE_URL,
     CONF_OWNER_USER_ID,
     DATA_COORDINATORS,
     MANUAL_REFRESH_COOLDOWN_SECONDS,
@@ -39,9 +38,10 @@ async def async_get_config_entry_diagnostics(
 
     return {
         "entry": {
-            "title": entry.title,
+            # No title (it contains the TileMark username) and no base_url:
+            # diagnostics are meant to be shareable for troubleshooting.
+            "entry_id": entry.entry_id,
             "state": str(entry.state),
-            "base_url": entry.data.get(CONF_BASE_URL),
             "sync_key_present": bool(entry.data.get(CONF_API_KEY)),
             "allow_all_users": bool(entry.data.get(CONF_ALLOW_ALL_USERS, False)),
             "owner_recorded": bool(entry.data.get(CONF_OWNER_USER_ID)),

@@ -11,9 +11,9 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
+from .access import user_may_refresh
 from .api import TileMarkClient
 from .const import (
     ATTR_ENTRY_ID,
@@ -36,6 +36,7 @@ from .http import (
     TileMarkRefreshView,
     TileMarkStateView,
 )
+from .session import async_create_tilemark_session
 
 # This integration is configured only through config entries. Declaring the
 # empty schema removes the "async_setup without CONFIG_SCHEMA" hassfest warning.
@@ -66,6 +67,11 @@ async def _async_handle_refresh(hass: HomeAssistant, call: ServiceCall) -> None:
                 "Several TileMark entries exist. Pass entry_id to choose which one to refresh."
             )
         entry = entries[0]
+
+    if not user_may_refresh(entry, call.context.user_id):
+        raise HomeAssistantError(
+            "You do not have permission to refresh this TileMark entry."
+        )
 
     coordinator = hass.data.get(DATA_COORDINATORS, {}).get(entry.entry_id)
     if coordinator is None:
@@ -98,7 +104,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Fetch the library and add its read-only sidebar page."""
     client = TileMarkClient(
-        async_get_clientsession(hass),
+        async_create_tilemark_session(hass),
         entry.data[CONF_BASE_URL],
         entry.data[CONF_API_KEY],
     )

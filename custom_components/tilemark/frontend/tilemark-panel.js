@@ -112,6 +112,7 @@ const STYLES = `
   .btn:disabled { opacity: .5; cursor: default; }
   .btn svg { width: 17px; height: 17px; flex: 0 0 auto; }
   .btn.icon-btn { width: 40px; min-width: 40px; padding: 0; }
+  .phone-menu { display: none; }
   .btn.spinning svg { animation: tm-spin .9s linear infinite; }
   .btn:focus-visible, .gitem:focus-visible, .card:focus-visible, .seg button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   @keyframes tm-spin { to { transform: rotate(360deg); } }
@@ -256,6 +257,7 @@ const STYLES = `
   .page[data-compact="true"][data-size="xs"] .list { gap: 3px; }
   .page[data-compact="true"][data-size="xs"] .grid { gap: 3px; }
   @media (max-width: 760px) {
+    .phone-menu { display: inline-flex; }
     .top { padding: 10px 12px 8px; }
     .bar { gap: 6px; row-gap: 8px; }
     .brand { margin-inline-end: auto; }
@@ -288,6 +290,7 @@ const ICONS = {
   external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4 10.5 13.5"/><path d="M18 13.8v4.7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6h4.7"/></svg>',
   warning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5"/><path d="M12 16.4h.01"/><path d="M10.3 4.3 2.8 17.5A1.5 1.5 0 0 0 4.1 19.8h15.8a1.5 1.5 0 0 0 1.3-2.3L13.7 4.3a2 2 0 0 0-3.4 0Z"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.2 13.6a7.7 7.7 0 0 0 .1-1.6 7.7 7.7 0 0 0-.1-1.6l1.8-1.4-1.8-3.1-2.2.9a8 8 0 0 0-2.7-1.6L14 2.9h-4l-.3 2.3a8 8 0 0 0-2.7 1.6l-2.2-.9-1.8 3.1 1.8 1.4a7.7 7.7 0 0 0-.1 1.6 7.7 7.7 0 0 0 .1 1.6l-1.8 1.4 1.8 3.1 2.2-.9a8 8 0 0 0 2.7 1.6l.3 2.3h4l.3-2.3a8 8 0 0 0 2.7-1.6l2.2.9 1.8-3.1-1.8-1.4Z"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
 };
 
 function segmentButtons(setting, options) {
@@ -310,7 +313,7 @@ const SETTINGS_HTML = `
   </div>
   <div class="setting-row">
     <span class="setting-label" id="labelTheme">Mode</span>
-    <div class="seg" role="group" aria-labelledby="labelTheme">${segmentButtons("theme", [["system", "Device"], ["light", "Light"], ["dark", "Dark"]])}</div>
+    <div class="seg" role="group" aria-labelledby="labelTheme">${segmentButtons("theme", [["system", "Auto", "Follow Home Assistant's light and dark mode"], ["light", "Light"], ["dark", "Dark"]])}</div>
   </div>
   <div class="setting-row">
     <span class="setting-label" id="labelLayout">Layout</span>
@@ -322,7 +325,7 @@ const SETTINGS_HTML = `
   </div>
   <label class="check-row"><input type="checkbox" id="compactToggle"> Compact spacing</label>
   <label class="check-row"><input type="checkbox" id="wideToggle"> Full width</label>
-  <p class="settings-note">Saved in this browser only. These viewer preferences do not change your TileMark server or the original TileMark page.</p>
+  <p class="settings-note">Auto follows Home Assistant's light and dark mode. Appearance preferences are saved in this browser only; they do not change your TileMark server or the original TileMark page.</p>
 `;
 
 class TileMarkPanel extends HTMLElement {
@@ -334,6 +337,9 @@ class TileMarkPanel extends HTMLElement {
       <div class="page" id="page" data-style="classic" data-theme="light" data-layout="panel" data-size="m" data-compact="false" data-wide="false">
         <header class="top">
           <div class="bar">
+            <button class="btn icon-btn phone-menu" id="menuBtn" type="button" aria-label="Open Home Assistant navigation menu" title="Open Home Assistant navigation menu">
+              ${ICONS.menu}
+            </button>
             <div class="brand">
               <span class="logo">${ICONS.logo}</span>
               <div class="bname">
@@ -391,6 +397,7 @@ class TileMarkPanel extends HTMLElement {
     `;
 
     this._page = this.shadowRoot.getElementById("page");
+    this._menuBtn = this.shadowRoot.getElementById("menuBtn");
     this._subtitle = this.shadowRoot.getElementById("subtitle");
     this._refreshBtn = this.shadowRoot.getElementById("refreshBtn");
     this._serverLink = this.shadowRoot.getElementById("serverLink");
@@ -424,6 +431,7 @@ class TileMarkPanel extends HTMLElement {
     this._hass = null;
     this._panel = null;
     this._data = null;
+    this._snapshotSignature = null;
     this._error = null;
     this._notice = null;
     this._busy = false;
@@ -437,7 +445,6 @@ class TileMarkPanel extends HTMLElement {
     this._searchText = new Map();
     this._collapsedGroups = new Set();
     this._prefs = this._loadPreferences();
-    this._mediaQuery = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
     this._pictureUrls = new Map();
     this._pictureRequests = new Map();
     this._pictureQueue = [];
@@ -453,9 +460,6 @@ class TileMarkPanel extends HTMLElement {
       if (this.ownerDocument.hidden) return;
       this._updateRefreshButton();
       this._autoUpdate();
-    };
-    this._onColorSchemeChange = () => {
-      if (this._prefs.theme === "system") this._applyPreferences();
     };
     this._onKeydown = (event) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -476,6 +480,9 @@ class TileMarkPanel extends HTMLElement {
       }
     };
 
+    this._menuBtn.addEventListener("click", () => {
+      this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+    });
     this._refreshBtn.addEventListener("click", () => this._manualRefresh());
     this._search.addEventListener("input", () => this._onSearch());
     this._moreBtn.addEventListener("click", () => {
@@ -495,7 +502,7 @@ class TileMarkPanel extends HTMLElement {
       const key = button.dataset.section;
       if (this._collapsedGroups.has(key)) this._collapsedGroups.delete(key);
       else this._collapsedGroups.add(key);
-      this._renderSections();
+      this._renderLibrary();
     });
     this._settingsBtn.addEventListener("click", () => this._openSettings());
     this._settingsClose.addEventListener("click", () => this._closeSettings());
@@ -535,6 +542,10 @@ class TileMarkPanel extends HTMLElement {
 
   set hass(value) {
     this._hass = value;
+    // Home Assistant may replace or mutate its hass object when the user
+    // switches themes, so re-evaluate Auto on every update. This only writes
+    // data attributes and is cheap.
+    if (this._prefs.theme === "system") this._applyPreferences();
     this._maybeLoad();
   }
 
@@ -548,6 +559,7 @@ class TileMarkPanel extends HTMLElement {
     if (next !== this._entryId) {
       this._entryId = next;
       this._data = null;
+      this._snapshotSignature = null;
       this._error = null;
       this._notice = null;
       this._requested = false;
@@ -580,10 +592,6 @@ class TileMarkPanel extends HTMLElement {
   connectedCallback() {
     window.addEventListener("keydown", this._onKeydown);
     this.ownerDocument.addEventListener("visibilitychange", this._onVisibilityChange);
-    if (this._mediaQuery) {
-      if (typeof this._mediaQuery.addEventListener === "function") this._mediaQuery.addEventListener("change", this._onColorSchemeChange);
-      else if (typeof this._mediaQuery.addListener === "function") this._mediaQuery.addListener(this._onColorSchemeChange);
-    }
     if (this._wasDisconnected) {
       this._wasDisconnected = false;
       if (this._data) {
@@ -601,10 +609,6 @@ class TileMarkPanel extends HTMLElement {
     this.ownerDocument.removeEventListener("visibilitychange", this._onVisibilityChange);
     this._stopAutoUpdate();
     this._clearCooldownTimer();
-    if (this._mediaQuery) {
-      if (typeof this._mediaQuery.removeEventListener === "function") this._mediaQuery.removeEventListener("change", this._onColorSchemeChange);
-      else if (typeof this._mediaQuery.removeListener === "function") this._mediaQuery.removeListener(this._onColorSchemeChange);
-    }
     if (this._imageObserver) {
       this._imageObserver.disconnect();
       this._imageObserver = null;
@@ -638,13 +642,21 @@ class TileMarkPanel extends HTMLElement {
 
   _applyPreferences() {
     const p = this._prefs;
-    const dark = p.theme === "dark" || (p.theme === "system" && !!(this._mediaQuery && this._mediaQuery.matches));
+    const dark = this._isDarkTheme();
     this._page.dataset.style = p.style;
     this._page.dataset.theme = dark ? "dark" : "light";
     this._page.dataset.layout = p.layout;
     this._page.dataset.size = p.size;
     this._page.dataset.compact = p.compact ? "true" : "false";
     this._page.dataset.wide = p.wide ? "true" : "false";
+  }
+
+  _isDarkTheme() {
+    if (this._prefs.theme === "dark") return true;
+    if (this._prefs.theme === "light") return false;
+    // "Auto" follows Home Assistant's resolved appearance, not the browser's
+    // prefers-color-scheme setting (the Companion app may differ from it).
+    return Boolean(this._hass && this._hass.themes && this._hass.themes.darkMode);
   }
 
   _renderSettingsState() {
@@ -741,14 +753,18 @@ class TileMarkPanel extends HTMLElement {
     try {
       const data = await this._request(`/api/tilemark/state/${encodeURIComponent(entryId)}`, {});
       if (entryId !== this._entryId || this._busy || !this._validSnapshot(data)) return;
-      if (JSON.stringify(data) === JSON.stringify(this._data)) return;
+      const signature = JSON.stringify(data);
+      if (signature === this._snapshotSignature) return;
+      const view = this._captureView();
       this._data = data;
+      this._snapshotSignature = signature;
       this._notice = null;
       this._error = null;
       this._prepareData();
       this._renderChrome();
       this._renderBanner();
       this._renderLibrary();
+      this._restoreView(view);
     } catch (_) {
       // Background polling is best-effort. A manual Refresh reports errors.
     } finally {
@@ -813,6 +829,8 @@ class TileMarkPanel extends HTMLElement {
       if (entryId !== this._entryId) return;
       if (!this._validSnapshot(data)) throw new Error("Home Assistant returned an unexpected page payload.");
       const firstLoad = !this._data;
+      const view = hadData ? this._captureView() : null;
+      this._snapshotSignature = JSON.stringify(data);
       this._data = data;
       this._notice = null;
       this._error = null;
@@ -822,6 +840,7 @@ class TileMarkPanel extends HTMLElement {
       this._renderState(null);
       this._renderBanner();
       this._renderLibrary();
+      this._restoreView(view);
       this._startAutoUpdate();
     } catch (error) {
       if (entryId !== this._entryId) return;
@@ -947,6 +966,60 @@ class TileMarkPanel extends HTMLElement {
   _setRefreshing(refreshing) {
     this._refreshing = Boolean(refreshing);
     this._updateRefreshButton();
+  }
+
+  _captureFocus() {
+    const active = this.shadowRoot.activeElement;
+    if (!active) return null;
+    if (active.id) return { id: active.id };
+    if (active.dataset.linkId) return { linkId: active.dataset.linkId };
+    if (active.dataset.view) return { view: active.dataset.view };
+    if (active.dataset.section) return { section: active.dataset.section };
+    return null;
+  }
+
+  _restoreFocus(token) {
+    if (!token) return;
+    let target = null;
+    if (token.id) {
+      target = this.shadowRoot.getElementById(token.id);
+    } else if (token.linkId) {
+      target = [...this.shadowRoot.querySelectorAll(".card[data-link-id]")]
+        .find((element) => element.dataset.linkId === token.linkId) || null;
+    } else if (token.view) {
+      target = [...this.shadowRoot.querySelectorAll("#side .gitem[data-view]")]
+        .find((element) => element.dataset.view === token.view) || null;
+    } else if (token.section) {
+      target = [...this.shadowRoot.querySelectorAll("#sectionsList .sec-head[data-section]")]
+        .find((element) => element.dataset.section === token.section) || null;
+    }
+    if (!target || typeof target.focus !== "function") return;
+    try {
+      target.focus({ preventScroll: true });
+    } catch (_) {
+      target.focus();
+    }
+  }
+
+  _captureView() {
+    return {
+      top: this._page.scrollTop,
+      left: this._page.scrollLeft,
+      focus: this._captureFocus(),
+    };
+  }
+
+  _restoreView(view) {
+    if (!view) return;
+    this._page.scrollTop = view.top;
+    this._page.scrollLeft = view.left;
+    this._restoreFocus(view.focus);
+  }
+
+  _withPreservedView(callback) {
+    const view = this._captureView();
+    callback();
+    this._restoreView(view);
   }
 
   _prepareData() {
@@ -1113,20 +1186,22 @@ class TileMarkPanel extends HTMLElement {
 
   _renderLibrary() {
     if (!this._data) return;
-    this._library.hidden = false;
-    const sections = this._prefs.layout === "sections";
-    this._panelLayout.hidden = sections;
-    this._sectionsView.hidden = !sections;
-    this._resetImageObserver();
-    if (sections) {
-      // Drop the hidden view's links so there is only one set of cards in the
-      // DOM (important for accessibility, memory use and predictable tests).
-      this._listGrid.replaceChildren();
-      this._renderSections();
-    } else {
-      this._sectionsList.replaceChildren();
-      this._renderPanel();
-    }
+    this._withPreservedView(() => {
+      this._library.hidden = false;
+      const sections = this._prefs.layout === "sections";
+      this._panelLayout.hidden = sections;
+      this._sectionsView.hidden = !sections;
+      this._resetImageObserver();
+      if (sections) {
+        // Drop the hidden view's links so there is only one set of cards in the
+        // DOM (important for accessibility, memory use and predictable tests).
+        this._listGrid.replaceChildren();
+        this._renderSections();
+      } else {
+        this._sectionsList.replaceChildren();
+        this._renderPanel();
+      }
+    });
   }
 
   _setSummary(element, text) {
@@ -1303,6 +1378,7 @@ class TileMarkPanel extends HTMLElement {
     const host = this._host(link.url);
     const card = document.createElement("a");
     card.className = "card";
+    card.dataset.linkId = String(link.id);
     card.href = this._safeHttpUrl(link.url) || "#";
     card.target = "_blank";
     card.rel = "noopener noreferrer";

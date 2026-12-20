@@ -15,7 +15,6 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.http import current_request
 from homeassistant.helpers.selector import (
     BooleanSelector,
@@ -47,6 +46,7 @@ from .const import (
 )
 from .coordinator import scan_interval_minutes
 from .model import SyncLibrary, normalize_base_url
+from .session import async_create_tilemark_session
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -86,11 +86,17 @@ async def _async_validate(
     if len(api_key) > 1024:
         raise TileMarkInvalidAuth("The sync key is too long.")
 
-    client = TileMarkClient(async_get_clientsession(hass), base_url, api_key)
-    fetched = await client.async_fetch_library()
-    if fetched.library is None:
-        raise TileMarkInvalidResponse("TileMark returned no library.")
-    return base_url, fetched.library
+    session = async_create_tilemark_session(hass, auto_cleanup=False)
+    try:
+        client = TileMarkClient(session, base_url, api_key)
+        fetched = await client.async_fetch_library()
+        if fetched.library is None:
+            raise TileMarkInvalidResponse("TileMark returned no library.")
+        return base_url, fetched.library
+    finally:
+        # A flow has no config entry to own this session yet. Detach the
+        # Home Assistant connector so no per-flow session is left behind.
+        session.detach()
 
 
 def _unique_id(library: SyncLibrary) -> str:

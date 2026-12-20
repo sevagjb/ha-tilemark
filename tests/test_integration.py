@@ -18,12 +18,16 @@ from urllib.parse import unquote
 
 import pytest
 from homeassistant import config_entries
+from homeassistant.auth.const import GROUP_ID_ADMIN
 from homeassistant.components import frontend
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EntityCategory
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import service as service_helper
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
@@ -165,6 +169,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        # A real server may try to set a session cookie. The integration uses
+        # a dummy cookie jar, so it must never come back in a Cookie header.
+        self.send_header("Set-Cookie", "tilemark_session=should-not-be-stored; Path=/")
         for key, value in headers.items():
             self.send_header(key.replace("_", "-"), value)
         self.end_headers()
@@ -178,7 +185,12 @@ class _Handler(BaseHTTPRequestHandler):
         if_none_match = self.headers.get("If-None-Match", "")
         with remote.lock:
             remote.calls.append(
-                {"path": path, "authorization": auth, "if_none_match": if_none_match}
+                {
+                    "path": path,
+                    "authorization": auth,
+                    "if_none_match": if_none_match,
+                    "cookie": self.headers.get("Cookie", ""),
+                }
             )
             expected_key = remote.expected_key
             pictures = dict(remote.pictures)
@@ -273,11 +285,19 @@ async def _create_entry_via_http(
 
 def _entity_id_for(hass: HomeAssistant, entry: Any, suffix: str) -> str:
     """Return the entity id for one entry-scoped TileMark entity suffix."""
+    entity = _entity_entry_for(hass, entry, suffix)
+    if entity is None:
+        raise AssertionError(f"No TileMark entity with unique id suffix {suffix!r}")
+    return entity.entity_id
+
+
+def _entity_entry_for(hass: HomeAssistant, entry: Any, suffix: str) -> Any:
+    """Return an entry-scoped TileMark entity registry entry, if present."""
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         if entity.unique_id == f"{entry.entry_id}_{suffix}":
-            return entity.entity_id
-    raise AssertionError(f"No TileMark entity with unique id suffix {suffix!r}")
+            return entity
+    return None
 
 
 def _state_for(hass: HomeAssistant, entry: Any, suffix: str) -> Any:
@@ -316,13 +336,16 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     assert coordinator.data.username == "Ada"
     assert len(coordinator.data.links) == 2
 
-    # The entities are available right after setup and use the default device.
-    assert _state_for(hass, entry, "links").state == "2"
-    assert (
-        _state_for(hass, entry, "links").attributes["friendly_name"]
-        == "TileMark – Ada Links"
-    )
-    assert _state_for(hass, entry, "broken_links").state == "0"
+    # A private entry exposes only diagnostics, never library counts: HA
+    # entities are visible to all HA users by default. The device name also
+    # avoids repeating the TileMark username.
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    assert len(devices) == 1
+    device = devices[0]
+    assert device.name == "TileMark"
+    assert "Ada" not in device.name
+    assert _entity_entry_for(hass, entry, "links") is None
+    assert _entity_entry_for(hass, entry, "broken_links") is None
     assert _state_for(hass, entry, "server_reachable").state == "on"
     assert (
         _state_for(hass, entry, "server_reachable").attributes["device_class"]
@@ -330,9 +353,14 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     )
     last_sync = _state_for(hass, entry, "last_sync")
     assert last_sync.state not in ("unknown", "unavailable")
+    assert last_sync.attributes["friendly_name"] == "TileMark Last sync"
     assert last_sync.attributes["device_class"] == "timestamp"
     refresh_entity = _state_for(hass, entry, "refresh")
     assert refresh_entity is not None and refresh_entity.state != "unavailable"
+    for suffix in ("last_sync", "server_reachable", "refresh"):
+        entity = _entity_entry_for(hass, entry, suffix)
+        assert entity is not None
+        assert entity.entity_category is EntityCategory.DIAGNOSTIC
 
     client = await hass_client()
     response = await client.get(f"/api/tilemark/state/{entry.entry_id}")
@@ -393,6 +421,7 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     assert all(
         call["path"].startswith(BASE_PATH + "/") for call in remote_tilemark.calls
     )
+    assert all(call["cookie"] == "" for call in remote_tilemark.calls)
 
 
 async def test_http_config_flow_records_the_signed_in_user_as_owner(
@@ -488,7 +517,9 @@ async def test_refresh_uses_etag_and_updates_the_page(
     hass_admin_user: Any,
     hass_client: Any,
 ) -> None:
-    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    entry = await _create_entry(
+        hass, remote_tilemark, hass_admin_user.id, allow_all=True
+    )
     client = await hass_client()
     first = await client.get(f"/api/tilemark/state/{entry.entry_id}")
     assert first.status == 200
@@ -543,6 +574,98 @@ async def test_refresh_uses_etag_and_updates_the_page(
     assert remote_tilemark.calls[-1]["authorization"] == f"Bearer {KEY}"
     await hass.async_block_till_done()
     assert _state_for(hass, entry, "links").state == "3"
+
+
+async def test_last_sync_advances_on_unchanged_check_but_page_content_time_does_not(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_client: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 304 check must update Last sync without redrawing the page."""
+    from custom_components.tilemark import coordinator as coordinator_module
+
+    clock = [1_700_000_000.0]
+    monkeypatch.setattr(coordinator_module, "time", lambda: clock[0])
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    client = await hass_client()
+
+    first = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    first_snapshot = await first.json()
+    first_sync = _state_for(hass, entry, "last_sync").state
+    assert coordinator.last_success_time == clock[0]
+    assert coordinator.last_changed_time == clock[0]
+    assert first_snapshot["updated_at"] == clock[0]
+    calls_before = len(remote_tilemark.calls)
+
+    # The server answers 304: no library change, but a successful new check.
+    clock[0] += 60
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert len(remote_tilemark.calls) == calls_before + 1
+    assert coordinator.last_success_time == clock[0]
+    assert coordinator.last_changed_time == 1_700_000_000.0
+    second = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert (await second.json())["updated_at"] == first_snapshot["updated_at"]
+    assert _state_for(hass, entry, "last_sync").state != first_sync
+
+    # A real library change advances both the entity and the page timestamp.
+    clock[0] += 60
+    changed = library_payload()
+    changed["links"].append(
+        {
+            "id": 12,
+            "url": "https://example.net/later",
+            "title": "Later link",
+            "group_id": 1,
+            "position": 3,
+        }
+    )
+    remote_tilemark.set_library(changed)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.last_success_time == clock[0]
+    assert coordinator.last_changed_time == clock[0]
+    third = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert (await third.json())["updated_at"] == clock[0]
+
+
+async def test_another_home_assistant_admin_cannot_refresh_a_private_entry(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    other_admin = await hass.auth.async_create_user(
+        "Other Admin", group_ids=[GROUP_ID_ADMIN]
+    )
+    context = Context(user_id=other_admin.id)
+    calls_before = len(remote_tilemark.calls)
+
+    # The service action is not an authorisation bypass for a non-owner admin.
+    with pytest.raises(HomeAssistantError, match="do not have permission"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE_REFRESH, {}, blocking=True, context=context
+        )
+    assert len(remote_tilemark.calls) == calls_before
+
+    # The Refresh button applies the same check even though HA's admin group
+    # technically lets another admin control the button entity.
+    with pytest.raises(HomeAssistantError, match="do not have permission"):
+        await hass.services.async_call(
+            "button",
+            "press",
+            {"entity_id": _entity_id_for(hass, entry, "refresh")},
+            blocking=True,
+            context=context,
+        )
+    assert len(remote_tilemark.calls) == calls_before
+
+    # Owner and automation/internal calls still work.
+    await hass.services.async_call(DOMAIN, SERVICE_REFRESH, {}, blocking=True)
+    assert len(remote_tilemark.calls) == calls_before + 1
 
 
 async def test_coordinator_polls_without_entities(
@@ -600,7 +723,7 @@ async def test_options_flow_changes_polling_interval(
     assert coordinator is not old_coordinator
     assert coordinator.update_interval == timedelta(minutes=17)
     # Entities are recreated against the reloaded coordinator.
-    assert _state_for(hass, entry, "links").state == "2"
+    assert _state_for(hass, entry, "last_sync").state != "unavailable"
 
 
 async def test_refresh_action_button_rate_limit_and_reachability_sensor(
@@ -608,8 +731,13 @@ async def test_refresh_action_button_rate_limit_and_reachability_sensor(
     remote_tilemark: RemoteTileMark,
     hass_admin_user: Any,
 ) -> None:
-    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    entry = await _create_entry(
+        hass, remote_tilemark, hass_admin_user.id, allow_all=True
+    )
     coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    descriptions = await service_helper.async_get_all_descriptions(hass)
+    entry_field = descriptions[DOMAIN][SERVICE_REFRESH]["fields"][ATTR_ENTRY_ID]
+    assert entry_field["selector"] == {"config_entry": {"integration": DOMAIN}}
 
     # tilemark.refresh works without entry_id when exactly one entry exists.
     remote_calls = len(remote_tilemark.calls)
@@ -677,7 +805,11 @@ async def test_diagnostics_never_include_the_key_or_link_contents(
     assert KEY not in serialized
     assert "Soup" not in serialized
     assert "https://example.com/recipe" not in serialized
-    assert diagnostics["entry"]["base_url"] == remote_tilemark.base_url
+    assert remote_tilemark.base_url not in serialized
+    assert "TileMark – Ada" not in serialized
+    assert "base_url" not in diagnostics["entry"]
+    assert "title" not in diagnostics["entry"]
+    assert "Ada" not in serialized
     assert diagnostics["entry"]["sync_key_present"] is True
     assert diagnostics["entry"]["owner_recorded"] is True
     assert diagnostics["entry"]["scan_interval_minutes"] == 5
@@ -732,12 +864,63 @@ async def test_allow_all_users_and_reconfigure(
     assert entry.data[CONF_ALLOW_ALL_USERS] is True
     assert panel_url_path(entry.entry_id) in hass.data[frontend.DATA_PANELS]
 
+    # Sharing the page with all HA users is also what opts the library-count
+    # entities in, because HA entity states are visible to all HA users by
+    # default. The counts are regular sensors, not diagnostics.
+    assert _state_for(hass, entry, "links").state == "2"
+    assert (
+        _state_for(hass, entry, "links").attributes["friendly_name"] == "TileMark Links"
+    )
+    assert _state_for(hass, entry, "broken_links").state == "0"
+    assert _entity_entry_for(hass, entry, "links").entity_category is None
+
     allowed = await read_only_client.get(f"/api/tilemark/state/{entry.entry_id}")
     assert allowed.status == 200
     allowed_picture = await read_only_client.get(
         f"/api/tilemark/picture/{entry.entry_id}/10-123-abc.webp"
     )
     assert allowed_picture.status == 200
+    shared_admin = await hass.auth.async_create_user(
+        "Shared Admin", group_ids=[GROUP_ID_ADMIN]
+    )
+    calls_before = len(remote_tilemark.calls)
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_REFRESH,
+        {ATTR_ENTRY_ID: entry.entry_id},
+        blocking=True,
+        context=Context(user_id=shared_admin.id),
+    )
+    assert len(remote_tilemark.calls) == calls_before + 1
+
+    # Turning sharing off again removes access and stops exposing library
+    # counts as entities.
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+            "user_id": hass_admin_user.id,
+        },
+    )
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        {
+            CONF_BASE_URL: remote_tilemark.base_url,
+            CONF_API_KEY: KEY,
+            CONF_ALLOW_ALL_USERS: False,
+        },
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.state is ConfigEntryState.LOADED
+    denied_again = await read_only_client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert denied_again.status == 403
+    links_entity = _entity_entry_for(hass, entry, "links")
+    if links_entity is not None:
+        links_state = hass.states.get(links_entity.entity_id)
+        assert links_state is None or links_state.state == "unavailable"
 
 
 async def test_reauth_replaces_a_rejected_key(

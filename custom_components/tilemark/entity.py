@@ -6,7 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_BASE_URL, DOMAIN, NAME
+from .const import DOMAIN, NAME
 from .coordinator import TileMarkCoordinator
 
 
@@ -15,10 +15,12 @@ def device_info_for_entry(entry: ConfigEntry) -> DeviceInfo:
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
         manufacturer=NAME,
-        name=entry.title,
+        # Do not repeat the TileMark username or server address in a device
+        # name: Home Assistant entities can be visible to other HA users even
+        # when the sidebar page itself is private.
+        name=NAME,
         model="TileMark sync account",
         entry_type=DeviceEntryType.SERVICE,
-        configuration_url=entry.data[CONF_BASE_URL],
     )
 
 

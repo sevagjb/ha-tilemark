@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.0
+
+Stabilises automatic updates, tightens privacy around entities and refresh actions, and adds phone and Home Assistant theme support.
+
+### Fixed
+
+- **Last sync now means last checked.** It advances after every successful server check, including an `ETag` 304 "not modified" answer. The page's **Updated** time still changes only when the library content actually changes.
+- **No redraw on unchanged checks.** The page compares the raw server snapshot before local rendering mutates it, so a 304 check no longer rebuilds the DOM. When the library does change, the page restores its scroll position and keyboard focus to the same link, group, section or control.
+- **Auto mode follows Home Assistant.** The mode previously called Device used the browser's colour-scheme preference. It is now **Auto**, follows `hass.themes.darkMode`, and updates when the Home Assistant theme changes.
+
+### Added
+
+- **Phone navigation menu.** A ☰ button appears in the page header at phone widths and fires Home Assistant's standard `hass-toggle-menu` event, opening the navigation drawer.
+- **Entity names in translations.** Sensor, binary-sensor and button names now live in `strings.json` and `translations/en.json`.
+- **A refresh-entry picker.** The `tilemark.refresh` action uses Home Assistant's config-entry selector, so the UI lists configured TileMark entries instead of asking for a typed ID.
+- **Minimum Home Assistant version.** `hacs.json` now requires Home Assistant **2026.12.0** or newer, since the options flow needs current config-entry APIs.
+
+### Changed
+
+- **Diagnostic entities.** **Last sync**, **Server reachable** and **Refresh** are marked as diagnostic entities.
+- **Generic device name.** The TileMark device no longer repeats the account username, and the entity names come from translations. Existing Home Assistant entity IDs are not renamed automatically; rename them in the entity settings if an old ID contains the username.
+
+### Security and privacy
+
+- **Private entries no longer expose library counts as entities.** Home Assistant entities are visible to all HA users unless entity permissions are configured. The **Links** and **Broken links** count sensors are now created only when **Allow all Home Assistant users to view this library** is on. Private entries create only the three diagnostic entities.
+- **Refresh actions check access.** Interactive calls to the Refresh button or `tilemark.refresh` must have the same owner/sharing access as the page. Another Home Assistant admin can no longer refresh an entry they cannot view. System and scheduled automation calls without a user context are still allowed.
+- **No shared cookie jar.** TileMark requests use dedicated `aiohttp` sessions with a dummy cookie jar, including during config-flow validation. Cookies sent by a server are ignored and never stored in Home Assistant's shared web client.
+- **Diagnostics omit the server address.** The downloaded file also no longer includes the entry title or TileMark username.
+
+### Documentation
+
+- The [original TileMark project](https://github.com/sevagjb/TileMark) is now linked at the top of the README and in the GitHub repository description and homepage, alongside the explanation of this integration's relationship to it.
+- README sections cover the sharing-dependent count sensors, access checks, cookie isolation and the new phone menu and Auto theme behaviour.
+
 ## 0.3.1
 
 Adds the missing changelog to the repository and makes a changelog entry part of every future release.

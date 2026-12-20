@@ -10,10 +10,11 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DATA_COORDINATORS
+from .const import CONF_ALLOW_ALL_USERS, DATA_COORDINATORS
 from .coordinator import TileMarkCoordinator
 from .entity import TileMarkEntity
 
@@ -23,21 +24,30 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Create the TileMark count and sync sensors for a config entry."""
+    """Create the TileMark sync sensor and, when shared, link-count sensors.
+
+    Home Assistant entities are visible to every HA user unless an admin has
+    set up custom entity permissions. Link counts are library data, so they
+    are only exposed as entities when this entry already shares the library
+    with all Home Assistant users. A private library keeps only the generic
+    last-check sensor (and the diagnostic connectivity/refresh entities).
+    """
     coordinator: TileMarkCoordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
-    async_add_entities(
-        [
-            TileMarkLinkCountSensor(coordinator, entry),
-            TileMarkBrokenLinkCountSensor(coordinator, entry),
-            TileMarkLastSyncSensor(coordinator, entry),
-        ]
-    )
+    entities: list[SensorEntity] = [TileMarkLastSyncSensor(coordinator, entry)]
+    if entry.data.get(CONF_ALLOW_ALL_USERS, False):
+        entities.extend(
+            [
+                TileMarkLinkCountSensor(coordinator, entry),
+                TileMarkBrokenLinkCountSensor(coordinator, entry),
+            ]
+        )
+    async_add_entities(entities)
 
 
 class TileMarkLinkCountSensor(TileMarkEntity, SensorEntity):
     """Number of links in this TileMark account's own library."""
 
-    _attr_name = "Links"
+    _attr_translation_key = "links"
     _attr_icon = "mdi:link-variant"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -55,7 +65,7 @@ class TileMarkLinkCountSensor(TileMarkEntity, SensorEntity):
 class TileMarkBrokenLinkCountSensor(TileMarkEntity, SensorEntity):
     """Number of links TileMark marked as broken."""
 
-    _attr_name = "Broken links"
+    _attr_translation_key = "broken_links"
     _attr_icon = "mdi:link-off"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -75,9 +85,10 @@ class TileMarkBrokenLinkCountSensor(TileMarkEntity, SensorEntity):
 class TileMarkLastSyncSensor(TileMarkEntity, SensorEntity):
     """When the TileMark server last answered this integration successfully."""
 
-    _attr_name = "Last sync"
+    _attr_translation_key = "last_sync"
     _attr_icon = "mdi:clock-check-outline"
     _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator: TileMarkCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)

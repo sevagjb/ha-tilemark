@@ -98,27 +98,6 @@ function createEnvironment(responder, { dark = false } = {}) {
   FakeIntersectionObserver.instances = [];
   window.IntersectionObserver = FakeIntersectionObserver;
 
-  let darkMode = dark;
-  const mediaQueries = [];
-  const mediaListeners = new Set();
-  window.matchMedia = (media) => {
-    const query = {
-      media,
-      matches: darkMode,
-      addEventListener: (type, callback) => { if (type === "change") mediaListeners.add(callback); },
-      removeEventListener: (type, callback) => { if (type === "change") mediaListeners.delete(callback); },
-      addListener: (callback) => mediaListeners.add(callback),
-      removeListener: (callback) => mediaListeners.delete(callback),
-    };
-    mediaQueries.push(query);
-    return query;
-  };
-  const setDark = (value) => {
-    darkMode = value;
-    for (const query of mediaQueries) query.matches = value;
-    for (const callback of [...mediaListeners]) callback({ matches: value, media: "(prefers-color-scheme: dark)" });
-  };
-
   const objectUrls = new Map();
   const revoked = [];
   let objectUrlCounter = 0;
@@ -139,10 +118,18 @@ function createEnvironment(responder, { dark = false } = {}) {
   const hass = {
     language: "en",
     locale: { language: "en" },
+    themes: { darkMode: dark },
     async fetchWithAuth(url, options = {}) {
       calls.push({ url, options });
       return responder(url, options, calls);
     },
+  };
+  const setDark = (value) => {
+    hass.themes.darkMode = value;
+    // Home Assistant gives every panel a fresh hass object when its theme changes.
+    for (const element of window.document.querySelectorAll("tilemark-panel")) {
+      element.hass = hass;
+    }
   };
   return { dom, window, hass, calls, objectUrls, revoked, setDark };
 }
@@ -310,7 +297,7 @@ test("supports TileMark's Classic and Workshop styles, modes, sections, sizes an
   const page = element.shadowRoot.getElementById("page");
   assert.equal(page.dataset.theme, "dark");
 
-  // Mode "Device" follows the colour-scheme preference.
+  // Mode "Auto" follows Home Assistant's dark mode, not browser matchMedia.
   env.setDark(false);
   assert.equal(page.dataset.theme, "light");
   env.setDark(true);
@@ -320,6 +307,9 @@ test("supports TileMark's Classic and Workshop styles, modes, sections, sizes an
   const scrim = element.shadowRoot.getElementById("settingsScrim");
   assert.equal(scrim.hidden, false);
   assert.equal(element.shadowRoot.getElementById("settingsBtn").getAttribute("aria-expanded"), "true");
+  const autoTheme = element.shadowRoot.querySelector('#settingsPanel button[data-setting="theme"][data-value="system"]');
+  assert.equal(autoTheme.textContent, "Auto");
+  assert.match(autoTheme.title, /Home Assistant/);
 
   clickSetting(element, "style", "workshop");
   assert.equal(page.dataset.style, "workshop");
@@ -461,6 +451,25 @@ test("an open page picks up changed library data automatically and survives a fa
   assert.ok(element._autoTimer, "the 15-second page poll is scheduled");
   assert.equal(env.calls.filter((call) => call.url.includes("/refresh/")).length, 0);
 
+  // An unchanged check must not redraw at all, so scroll position and keyboard
+  // focus survive. The backend keeps updated_at fixed for 304 responses.
+  element._page.scrollTop = 321;
+  const soupCard = cards(element).find((card) => card.dataset.linkId === "10");
+  assert.ok(soupCard);
+  soupCard.focus();
+  assert.equal(element.shadowRoot.activeElement, soupCard);
+  let renders = 0;
+  const originalRenderLibrary = element._renderLibrary;
+  element._renderLibrary = function () {
+    renders += 1;
+    return originalRenderLibrary.call(this);
+  };
+  await element._autoUpdate();
+  await flush();
+  assert.equal(renders, 0);
+  assert.equal(element._page.scrollTop, 321);
+  assert.equal(element.shadowRoot.activeElement.dataset.linkId, "10");
+
   // A failed background check must leave the last good page alone.
   fail = true;
   current = snapshot({
@@ -484,9 +493,31 @@ test("an open page picks up changed library data automatically and survives a fa
   assert.equal(cardTitles(element).includes("Fresh"), true);
   assert.equal(env.calls.filter((call) => call.url.includes("/refresh/")).length, 0);
   assert.ok(env.calls.filter((call) => call.url.includes("/state/")).length >= 3);
+  assert.equal(renders, 1);
+  assert.equal(element._page.scrollTop, 321);
+  assert.equal(element.shadowRoot.activeElement.dataset.linkId, "10");
 
   element.remove();
   assert.equal(element._autoTimer, null);
+});
+
+test("the phone menu button opens Home Assistant's navigation drawer", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  const menu = element.shadowRoot.getElementById("menuBtn");
+  assert.ok(menu);
+  assert.match(menu.getAttribute("aria-label"), /Home Assistant navigation menu/);
+  assert.ok(element.shadowRoot.querySelector("style").textContent.includes(".phone-menu { display: none; }"));
+  assert.match(element.shadowRoot.querySelector("style").textContent, /@media \(max-width: 760px\) \{\s+\.phone-menu \{ display: inline-flex; \}/);
+
+  const events = [];
+  env.window.document.addEventListener("hass-toggle-menu", (event) => events.push(event));
+  menu.click();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].bubbles, true);
+  assert.equal(events[0].composed, true);
+  element.remove();
 });
 
 test("a server-side 429 shows the wait and keeps Refresh disabled", async () => {

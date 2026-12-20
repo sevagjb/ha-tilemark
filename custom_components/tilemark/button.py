@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .access import user_may_refresh
 from .const import DATA_COORDINATORS
 from .coordinator import TileMarkCoordinator
 from .entity import TileMarkEntity
@@ -26,8 +28,9 @@ async def async_setup_entry(
 class TileMarkRefreshButton(TileMarkEntity, ButtonEntity):
     """Fetch the TileMark library now (throttled by the coordinator)."""
 
-    _attr_name = "Refresh"
+    _attr_translation_key = "refresh"
     _attr_icon = "mdi:refresh"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator: TileMarkCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
@@ -40,6 +43,11 @@ class TileMarkRefreshButton(TileMarkEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Refresh the library unless the manual-refresh cooldown is active."""
+        context = self._context
+        if context is not None and not user_may_refresh(self._entry, context.user_id):
+            raise HomeAssistantError(
+                "You do not have permission to refresh this TileMark entry."
+            )
         remaining = await self.coordinator.async_manual_refresh()
         if remaining:
             raise HomeAssistantError(

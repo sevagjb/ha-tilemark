@@ -12,7 +12,7 @@
         "data_description": {
           "base_url": "Enter the full server address, including a path prefix if a reverse proxy uses one.",
           "sync_key": "Starts with tmsync_. It can read this account's own links, groups, notes and pictures, but cannot change anything.",
-          "allow_all_users": "Off by default: only the Home Assistant user who adds this integration can load the page. On: every Home Assistant user who can open the sidebar page can see this library."
+          "allow_all_users": "Off by default: only the Home Assistant user who adds this integration can load the page, and the Links and Broken links entity counts are not created. On: every Home Assistant user can load the page and see those count entities."
         }
       },
       "reauth_confirm": {
@@ -29,6 +29,9 @@
           "base_url": "TileMark server address",
           "sync_key": "Sync key",
           "allow_all_users": "Allow all Home Assistant users to view this library"
+        },
+        "data_description": {
+          "allow_all_users": "Turning this on also creates the Links and Broken links count entities. Home Assistant entities are visible to all Home Assistant users unless your administrator has restricted entity access."
         }
       }
     },
@@ -68,8 +71,31 @@
       "fields": {
         "entry_id": {
           "name": "TileMark entry",
-          "description": "The config entry to refresh. Optional when only one TileMark entry is configured."
+          "description": "Choose a configured TileMark entry from the list. Optional when only one TileMark entry exists."
         }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "links": {
+        "name": "Links"
+      },
+      "broken_links": {
+        "name": "Broken links"
+      },
+      "last_sync": {
+        "name": "Last sync"
+      }
+    },
+    "binary_sensor": {
+      "server_reachable": {
+        "name": "Server reachable"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Refresh"
       }
     }
   }

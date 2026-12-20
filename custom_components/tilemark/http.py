@@ -9,6 +9,7 @@ from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistant
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .access import user_may_view
 from .api import TileMarkError, TileMarkInvalidAuth
 from .const import (
     CONF_ALLOW_ALL_USERS,
@@ -39,20 +40,8 @@ def _entry_and_coordinator(
 
 def _may_view(request: web.Request, entry: ConfigEntry) -> bool:
     """Only the Home Assistant user who added the entry may view it by default."""
-    if entry.data.get(CONF_ALLOW_ALL_USERS, False):
-        return True
     user = request.get(KEY_HASS_USER)
-    if user is None:
-        return False
-    owner = str(entry.data.get(CONF_OWNER_USER_ID) or "")
-    if not owner:
-        # Version 0.1.0 read the user from the config-flow context, which Home
-        # Assistant does not populate for a normal user flow. Existing entries
-        # have no owner, so locking them out would make the page unusable after
-        # upgrading. They stay readable by signed-in Home Assistant users until
-        # the entry is reconfigured (which records an owner) or recreated.
-        return True
-    return getattr(user, "id", None) == owner
+    return user_may_view(entry, str(user.id) if user is not None else None)
 
 
 def _snapshot(
@@ -66,7 +55,9 @@ def _snapshot(
         "groups": list(library.groups),
         "links": list(library.links),
         "server_url": entry.data[CONF_BASE_URL],
-        "updated_at": coordinator.last_success_time or 0,
+        "updated_at": coordinator.last_changed_time
+        or coordinator.last_success_time
+        or 0,
         "stale": not coordinator.last_update_success,
         "owner_missing": (
             not bool(entry.data.get(CONF_OWNER_USER_ID))

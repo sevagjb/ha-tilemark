@@ -54,12 +54,20 @@ class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):
             config_entry=entry,
             name=f"{DOMAIN} ({entry.title})",
             update_interval=timedelta(minutes=scan_interval_minutes(entry)),
-            always_update=False,
+            # A 304 response returns the same library object, but the
+            # last-checked timestamp and entity availability still changed.
+            # Notify listeners on every successful refresh so Last sync never
+            # freezes until the library itself changes.
+            always_update=True,
         )
         self.client = client
         self._etag = ""
         self._last_manual_refresh: float | None = None
+        # Last successful request, including an ETag 304 confirmation.
         self.last_success_time: float | None = None
+        # Last time the library content actually changed. The sidebar page
+        # uses this so unchanged polls do not cause needless redraws.
+        self.last_changed_time: float | None = None
 
     async def _async_update_data(self) -> SyncLibrary:
         """Fetch changes when the ETag differs; keep the old data on failure."""
@@ -78,14 +86,18 @@ class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):
             # strings never contain it.
             raise UpdateFailed(str(err)) from err
 
-        self.last_success_time = time()
+        now = time()
         if fetched.not_modified:
             if self.data is None:
                 raise UpdateFailed("TileMark returned not-modified without a library.")
+            self.last_success_time = now
             return self.data
         if fetched.library is None:
             raise UpdateFailed("TileMark returned an empty library unexpectedly.")
         self._etag = fetched.etag
+        self.last_success_time = now
+        if self.data is None or fetched.library != self.data:
+            self.last_changed_time = now
         return fetched.library
 
     async def async_manual_refresh(self) -> int:

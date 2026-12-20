@@ -4,7 +4,8 @@ refresh:
   fields:
     entry_id:
       name: TileMark entry
-      description: The config entry to refresh. Optional when only one TileMark entry is configured.
+      description: Choose a configured TileMark entry from the list. Optional when only one TileMark entry exists.
       required: false
       selector:
-        text:
+        config_entry:
+          integration: tilemark

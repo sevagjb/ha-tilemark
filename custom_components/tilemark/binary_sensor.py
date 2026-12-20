@@ -7,6 +7,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -28,8 +29,9 @@ async def async_setup_entry(
 class TileMarkReachableSensor(TileMarkEntity, BinarySensorEntity):
     """Whether the last request to the TileMark server succeeded."""
 
-    _attr_name = "Server reachable"
+    _attr_translation_key = "server_reachable"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator: TileMarkCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
