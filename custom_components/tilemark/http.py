@@ -17,12 +17,14 @@ from .const import (
     CONF_OWNER_USER_ID,
     DATA_COORDINATORS,
     DOMAIN,
+    ICONSET_ASSET_PATH,
     PANEL_ASSET_PATH,
 )
 from .coordinator import TileMarkCoordinator
 from .model import is_valid_thumbnail_name, picture_content_type
 
 PANEL_JS_PATH = Path(__file__).parent / "frontend" / "tilemark-panel.js"
+ICONSET_JS_PATH = Path(__file__).parent / "frontend" / "tilemark-iconset.js"
 
 
 def _entry_and_coordinator(
@@ -88,6 +90,17 @@ class TileMarkPanelAssetView(HomeAssistantView):
                 "X-Content-Type-Options": "nosniff",
             },
         )
+
+
+class TileMarkIconsetAssetView(TileMarkPanelAssetView):
+    """Serve the public script that registers the "tilemark:" icon set.
+
+    Home Assistant loads it on every frontend page (via add_extra_js_url), so
+    the sidebar can show "tilemark:logo". It holds only an SVG path.
+    """
+
+    url = ICONSET_ASSET_PATH
+    name = "tilemark:iconset_asset"
 
 
 class TileMarkStateView(HomeAssistantView):

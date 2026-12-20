@@ -12,9 +12,10 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_ALLOW_ALL_USERS, DATA_COORDINATORS
+from .const import CONF_ALLOW_ALL_USERS, DATA_COORDINATORS, DOMAIN
 from .coordinator import TileMarkCoordinator
 from .entity import TileMarkEntity
 
@@ -41,7 +42,29 @@ async def async_setup_entry(
                 TileMarkBrokenLinkCountSensor(coordinator, entry),
             ]
         )
+    else:
+        _async_remove_library_sensors(hass, entry)
     async_add_entities(entities)
+
+
+# Unique-ID suffixes of the sensors that expose library data.
+LIBRARY_SENSOR_KEYS = ("links", "broken_links")
+
+
+def _async_remove_library_sensors(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete link-count sensors left over from when the library was shared.
+
+    Without this, turning "Allow all users" off would leave them in the entity
+    registry as "no longer provided", still listed for every Home Assistant
+    user. Recorded history is kept until the recorder purges it.
+    """
+    registry = er.async_get(hass)
+    for key in LIBRARY_SENSOR_KEYS:
+        entity_id = registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_{key}"
+        )
+        if entity_id is not None:
+            registry.async_remove(entity_id)
 
 
 class TileMarkLinkCountSensor(TileMarkEntity, SensorEntity):

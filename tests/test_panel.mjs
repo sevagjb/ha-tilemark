@@ -508,8 +508,22 @@ test("the phone menu button opens Home Assistant's navigation drawer", async () 
   const menu = element.shadowRoot.getElementById("menuBtn");
   assert.ok(menu);
   assert.match(menu.getAttribute("aria-label"), /Home Assistant navigation menu/);
-  assert.ok(element.shadowRoot.querySelector("style").textContent.includes(".phone-menu { display: none; }"));
-  assert.match(element.shadowRoot.querySelector("style").textContent, /@media \(max-width: 760px\) \{\s+\.phone-menu \{ display: inline-flex; \}/);
+  const css = element.shadowRoot.querySelector("style").textContent;
+  assert.ok(css.includes(".phone-menu { display: none; }"));
+  assert.ok(css.includes('.page[data-menu="true"] .phone-menu { display: inline-flex; }'));
+  // Visibility follows Home Assistant's own narrow flag, not a CSS width.
+  assert.doesNotMatch(css, /@media \(max-width: 760px\) \{\s+\.phone-menu/);
+  const page = element.shadowRoot.getElementById("page");
+  assert.equal(page.dataset.menu, "false");
+  element.narrow = true;
+  assert.equal(page.dataset.menu, "true");
+  element.narrow = false;
+  assert.equal(page.dataset.menu, "false");
+  // "Always hidden" sidebar on a wide screen also needs the button.
+  element.hass = { ...env.hass, dockedSidebar: "always_hidden" };
+  assert.equal(page.dataset.menu, "true");
+  element.hass = { ...env.hass, dockedSidebar: "docked" };
+  assert.equal(page.dataset.menu, "false");
 
   const events = [];
   env.window.document.addEventListener("hass-toggle-menu", (event) => events.push(event));

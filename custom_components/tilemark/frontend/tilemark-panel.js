@@ -113,6 +113,7 @@ const STYLES = `
   .btn svg { width: 17px; height: 17px; flex: 0 0 auto; }
   .btn.icon-btn { width: 40px; min-width: 40px; padding: 0; }
   .phone-menu { display: none; }
+  .page[data-menu="true"] .phone-menu { display: inline-flex; }
   .btn.spinning svg { animation: tm-spin .9s linear infinite; }
   .btn:focus-visible, .gitem:focus-visible, .card:focus-visible, .seg button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
   @keyframes tm-spin { to { transform: rotate(360deg); } }
@@ -257,7 +258,6 @@ const STYLES = `
   .page[data-compact="true"][data-size="xs"] .list { gap: 3px; }
   .page[data-compact="true"][data-size="xs"] .grid { gap: 3px; }
   @media (max-width: 760px) {
-    .phone-menu { display: inline-flex; }
     .top { padding: 10px 12px 8px; }
     .bar { gap: 6px; row-gap: 8px; }
     .brand { margin-inline-end: auto; }
@@ -546,6 +546,7 @@ class TileMarkPanel extends HTMLElement {
     // switches themes, so re-evaluate Auto on every update. This only writes
     // data attributes and is cheap.
     if (this._prefs.theme === "system") this._applyPreferences();
+    this._updateMenuButton();
     this._maybeLoad();
   }
 
@@ -587,6 +588,21 @@ class TileMarkPanel extends HTMLElement {
 
   set narrow(value) {
     this._narrow = Boolean(value);
+    this._updateMenuButton();
+  }
+
+  get narrow() {
+    return Boolean(this._narrow);
+  }
+
+  // Home Assistant hides its sidebar whenever it reports the page as narrow
+  // (up to 870 px wide) or the user chose "always hidden". In both cases a
+  // custom panel must offer its own button to open the navigation drawer;
+  // a fixed CSS width would miss tablets and split-screen windows.
+  _updateMenuButton() {
+    if (!this._page) return;
+    const hidden = Boolean(this._hass && this._hass.dockedSidebar === "always_hidden");
+    this._page.dataset.menu = this._narrow || hidden ? "true" : "false";
   }
 
   connectedCallback() {

@@ -24,7 +24,8 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 - Checks the server on a configurable interval (default **5 minutes**, set from **1 minute to 24 hours**) with a conditional `ETag` request, plus a throttled **Refresh** button.
 - Updates an open sidebar page **automatically** every 15 seconds while the tab is visible. No manual Refresh is needed when the backend receives new links.
 - Creates diagnostic **Last sync**, **Server reachable** and **Refresh** entities, plus **Links** and **Broken links** sensors when the library is shared, and a `tilemark.refresh` action for automations.
-- Adds a **☰ menu button** to the page header on phones so it can open Home Assistant's navigation drawer.
+- Adds a **☰ menu button** to the page header whenever Home Assistant hides its own sidebar (phones, tablets, narrow windows, or the sidebar set to always hidden), so the page can open Home Assistant's navigation drawer.
+- Uses its own monochrome **`tilemark:logo`** sidebar icon, which follows the Home Assistant theme like the built-in icons.
 - Keeps the last loaded metadata in memory and marks it as stale if the server is unavailable.
 - Has an **Open server** button so adding and editing links stays on the TileMark server.
 
@@ -111,9 +112,11 @@ Each TileMark config entry creates a generic **TileMark** device with these enti
 | **Server reachable** | Diagnostic connectivity binary sensor | On after a successful check; off when the latest check failed |
 | **Refresh** | Diagnostic button | Fetch the latest links and pictures now |
 
-**Why the link-count sensors depend on sharing:** Home Assistant entity states are visible to every Home Assistant user unless an administrator has set up entity permissions. So a private TileMark entry creates only the three diagnostic entities, which do not contain library contents. Turn on **Allow all Home Assistant users to view this library** (or reconfigure it) to opt into the **Links** and **Broken links** sensors as well. The page itself stays owner-only while sharing is off. The device name is generic and the entity names come from translation files, so neither repeats the TileMark username.
+**Why the link-count sensors depend on sharing:** Home Assistant entity states are visible to every Home Assistant user unless an administrator has set up entity permissions. So a private TileMark entry creates only the three diagnostic entities, which do not contain library contents. Turn on **Allow all Home Assistant users to view this library** (or reconfigure it) to opt into the **Links** and **Broken links** sensors as well. Turning sharing off again deletes those two sensors from the entity list instead of leaving them as "no longer provided"; their recorded history disappears when the recorder next purges old data (10 days by default). The page itself stays owner-only while sharing is off. The device name is generic and the entity names come from translation files, so neither repeats the TileMark username.
 
 The usual entity IDs are `sensor.tilemark_last_sync`, `binary_sensor.tilemark_server_reachable`, `button.tilemark_refresh`, `sensor.tilemark_links` and `sensor.tilemark_broken_links` (Home Assistant adds a suffix for additional entries). Existing entries keep any entity IDs that Home Assistant already generated. Find actual IDs under **Settings → Devices & services → TileMark → TileMark**.
+
+**Several TileMark accounts:** every entry's device is called **TileMark**, so a second account gets IDs such as `sensor.tilemark_last_sync_2`. To tell them apart, open each device and rename it (for example **TileMark Ada**); Home Assistant offers to rename the entity IDs to match. The name stays local to your Home Assistant.
 
 While the server is unreachable, the link-count sensors become unavailable when present, **Last sync** keeps the last good timestamp, and **Server reachable** stays available as "off". The Refresh button also stays available so you can retry it.
 
@@ -186,6 +189,11 @@ Security details:
 - The thumbnail proxy and data endpoints require a signed-in Home Assistant user and apply the owner/sharing check. The publicly readable JavaScript module contains no per-user configuration.
 - Interactive `tilemark.refresh` and Refresh button calls apply that same access check. Every entity except the two count sensors is diagnostic; private entries do not create the count sensors, because Home Assistant entity states are visible to all HA users unless entity permissions are configured separately.
 - The page's appearance controls are viewer preferences saved in this browser. TileMark's sync API does not include the server's own theme, tile size or layout preferences, so those server settings are not mirrored in Home Assistant.
+
+## Icons
+
+- **Sidebar:** the integration registers a small icon set, `tilemark`, in the Home Assistant frontend. Its one icon, `tilemark:logo`, is the TileMark tile grid with the bookmark ribbon as a single monochrome shape, so it takes the sidebar's theme colour like any `mdi:` icon. You can also use `tilemark:logo` as an icon in dashboards. The script (`/tilemark_static/tilemark-iconset.js`) is public and contains only that shape. The source drawing is in [`docs/tilemark-mono-icon.svg`](docs/tilemark-mono-icon.svg).
+- **Integrations page, Marketplace and devices:** the colour icon ships in `custom_components/tilemark/brand/` (`icon.png`/`logo.png` at 256 px and `icon@2x.png`/`logo@2x.png` at 512 px). Home Assistant 2026.3 and newer read these directly; nothing needs to be registered in the Home Assistant brands repository. The source drawing is in [`docs/tilemark-icon.svg`](docs/tilemark-icon.svg).
 
 ## Appearance
 

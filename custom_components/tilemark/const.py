@@ -26,7 +26,8 @@ SERVICE_REFRESH = "refresh"
 ATTR_ENTRY_ID = "entry_id"
 
 PANEL_ELEMENT = "tilemark-panel"
-PANEL_ICON = "mdi:bookmark-multiple"
+PANEL_ICON = "tilemark:logo"
+ICONSET_ASSET_PATH = "/tilemark_static/tilemark-iconset.js"
 PANEL_ASSET_PATH = "/tilemark_static/tilemark-panel.js"
 PANEL_URL_PREFIX = "tilemark-"
 

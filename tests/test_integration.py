@@ -41,6 +41,7 @@ from custom_components.tilemark.const import (
     CONF_SCAN_INTERVAL,
     DATA_COORDINATORS,
     DOMAIN,
+    ICONSET_ASSET_PATH,
     MANUAL_REFRESH_COOLDOWN_SECONDS,
     PANEL_ASSET_PATH,
     PANEL_ELEMENT,
@@ -322,7 +323,9 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     panels = hass.data[frontend.DATA_PANELS]
     panel = panels[panel_url_path(entry.entry_id)]
     assert panel.component_name == "custom"
-    assert panel.sidebar_icon == "mdi:bookmark-multiple"
+    assert panel.sidebar_icon == "tilemark:logo"
+    # The icon set that defines "tilemark:logo" loads on every frontend page.
+    assert ICONSET_ASSET_PATH in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls
     assert panel.sidebar_title == "TileMark – Ada"
     assert panel.require_admin is False
     assert panel.config["entry_id"] == entry.entry_id
@@ -411,6 +414,12 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     assert asset.status == 200
     assert asset.content_type == "text/javascript"
     assert "TILEMARK_ELEMENT" in await asset.text()
+    iconset = await client.get(ICONSET_ASSET_PATH)
+    assert iconset.status == 200
+    assert iconset.content_type == "text/javascript"
+    iconset_text = await iconset.text()
+    assert "window.customIcons.tilemark" in iconset_text
+    assert "logo:" in iconset_text
 
     # Every remote call carried the sync key and no Authorization-less call was
     # made for library data.
@@ -1014,3 +1023,26 @@ async def test_unload_removes_the_sidebar_page(
     assert entry.state is ConfigEntryState.NOT_LOADED
     assert path not in hass.data[frontend.DATA_PANELS]
     assert entry.entry_id not in hass.data[DATA_COORDINATORS]
+
+
+async def test_turning_sharing_off_removes_link_count_sensors(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+) -> None:
+    entry = await _create_entry(
+        hass, remote_tilemark, hass_admin_user.id, allow_all=True
+    )
+    assert _entity_entry_for(hass, entry, "links") is not None
+    assert _entity_entry_for(hass, entry, "broken_links") is not None
+
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_ALLOW_ALL_USERS: False}
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # No orphaned "no longer provided" library sensors stay behind.
+    assert _entity_entry_for(hass, entry, "links") is None
+    assert _entity_entry_for(hass, entry, "broken_links") is None
+    assert _entity_entry_for(hass, entry, "last_sync") is not None
