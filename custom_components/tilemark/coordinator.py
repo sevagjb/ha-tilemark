@@ -22,17 +22,26 @@ from .api import (
 from .const import (
     CONF_SCAN_INTERVAL,
     CONF_SIDEBAR_TITLE,
-    DEFAULT_SIDEBAR_TITLE,
     DEFAULT_SCAN_INTERVAL_MINUTES,
+    DEFAULT_SIDEBAR_TITLE,
     DOMAIN,
     MANUAL_REFRESH_COOLDOWN_SECONDS,
     MAX_SCAN_INTERVAL_MINUTES,
     MAX_SIDEBAR_TITLE_LENGTH,
     MIN_SCAN_INTERVAL_MINUTES,
+    RESERVED_SIDEBAR_TITLES,
 )
 from .model import SyncLibrary
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class SidebarTitleError(ValueError):
+    """A sidebar title that cannot be applied; error_key is a form error key."""
+
+    def __init__(self, error_key: str) -> None:
+        super().__init__(error_key)
+        self.error_key = error_key
 
 
 def scan_interval_minutes(entry: ConfigEntry) -> int:
@@ -57,7 +66,9 @@ def clean_sidebar_title(value: object) -> str:
     if not title:
         return DEFAULT_SIDEBAR_TITLE
     if len(title) > MAX_SIDEBAR_TITLE_LENGTH:
-        raise ValueError("The sidebar name is too long.")
+        raise SidebarTitleError("sidebar_title_too_long")
+    if title in RESERVED_SIDEBAR_TITLES:
+        raise SidebarTitleError("sidebar_title_reserved")
     return title
 
 

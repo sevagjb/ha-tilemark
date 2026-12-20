@@ -14,6 +14,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.recorder import DATA_INSTANCE
 
 from .const import CONF_ALLOW_ALL_USERS, DATA_COORDINATORS, DOMAIN
 from .coordinator import TileMarkCoordinator
@@ -52,19 +53,25 @@ LIBRARY_SENSOR_KEYS = ("links", "broken_links")
 
 
 def _async_remove_library_sensors(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Delete link-count sensors left over from when the library was shared.
+    """Delete link-count sensors and statistics left from a shared library.
 
     Without this, turning "Allow all users" off would leave them in the entity
     registry as "no longer provided", still listed for every Home Assistant
-    user. Recorded history is kept until the recorder purges it.
+    user. Their long-term statistics must be cleared separately: removing an
+    entity registry entry does not erase Home Assistant's recorder tables.
+    Raw state history is left to the recorder's normal purge policy.
     """
     registry = er.async_get(hass)
+    removed_entity_ids: list[str] = []
     for key in LIBRARY_SENSOR_KEYS:
         entity_id = registry.async_get_entity_id(
             "sensor", DOMAIN, f"{entry.entry_id}_{key}"
         )
         if entity_id is not None:
+            removed_entity_ids.append(entity_id)
             registry.async_remove(entity_id)
+    if removed_entity_ids and (recorder := hass.data.get(DATA_INSTANCE)) is not None:
+        recorder.async_clear_statistics(removed_entity_ids)
 
 
 class TileMarkLinkCountSensor(TileMarkEntity, SensorEntity):

@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components import frontend
 from homeassistant.components.http import KEY_HASS_USER
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -14,6 +15,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
+from homeassistant.const import EVENT_PANELS_UPDATED
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.http import current_request
 from homeassistant.helpers.selector import (
@@ -44,12 +46,44 @@ from .const import (
     MAX_SCAN_INTERVAL_MINUTES,
     MIN_SCAN_INTERVAL_MINUTES,
     NAME,
+    panel_url_path,
 )
-from .coordinator import clean_sidebar_title, scan_interval_minutes, sidebar_title
+from .coordinator import (
+    SidebarTitleError,
+    clean_sidebar_title,
+    scan_interval_minutes,
+    sidebar_title,
+)
 from .model import SyncLibrary, normalize_base_url
 from .session import async_create_tilemark_session
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _clear_panel_title_override(hass: HomeAssistant, entry_id: str) -> None:
+    """Remove a title saved by Home Assistant's Edit sidebar dialog.
+
+    The frontend applies that stored override after the title supplied by
+    ``panel_custom``. The Sidebar name option is presented as the integration's
+    title setting, so saving options makes it authoritative while leaving any
+    other per-panel overrides (icon, visibility, admin requirement) intact.
+    """
+    panels_config = hass.data.get(frontend.DATA_PANELS_CONFIG)
+    if not isinstance(panels_config, dict):
+        return
+    url_path = panel_url_path(entry_id)
+    override = panels_config.get(url_path)
+    if not override or "title" not in override:
+        return
+    updated = dict(override)
+    updated.pop("title", None)
+    if updated:
+        panels_config[url_path] = updated
+    else:
+        panels_config.pop(url_path, None)
+    if (store := hass.data.get(frontend.DATA_PANELS_STORE)) is not None:
+        store.async_delay_save(lambda: panels_config, frontend.PANELS_SAVE_DELAY)
+    hass.bus.async_fire(EVENT_PANELS_UPDATED)
 
 
 class InvalidBaseUrl(ValueError):
@@ -317,9 +351,10 @@ class TileMarkOptionsFlow(OptionsFlowWithReload):
         if user_input is not None:
             try:
                 title = clean_sidebar_title(user_input.get(CONF_SIDEBAR_TITLE, ""))
-            except ValueError:
-                errors[CONF_SIDEBAR_TITLE] = "sidebar_title_too_long"
+            except SidebarTitleError as err:
+                errors[CONF_SIDEBAR_TITLE] = err.error_key
             else:
+                _clear_panel_title_override(self.hass, self.config_entry.entry_id)
                 return self.async_create_entry(
                     data={
                         CONF_SIDEBAR_TITLE: title,

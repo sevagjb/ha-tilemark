@@ -112,7 +112,7 @@ Each TileMark config entry creates a generic **TileMark** device with these enti
 | **Server reachable** | Diagnostic connectivity binary sensor | On after a successful check; off when the latest check failed |
 | **Refresh** | Diagnostic button | Fetch the latest links and pictures now |
 
-**Why the link-count sensors depend on sharing:** Home Assistant entity states are visible to every Home Assistant user unless an administrator has set up entity permissions. So a private TileMark entry creates only the three diagnostic entities, which do not contain library contents. Turn on **Allow all Home Assistant users to view this library** (or reconfigure it) to opt into the **Links** and **Broken links** sensors as well. Turning sharing off again deletes those two sensors from the entity list instead of leaving them as "no longer provided"; their recorded history disappears when the recorder next purges old data (10 days by default). The page itself stays owner-only while sharing is off. The device name is generic and the entity names come from translation files, so neither repeats the TileMark username.
+**Why the link-count sensors depend on sharing:** Home Assistant entity states are visible to every Home Assistant user unless an administrator has set up entity permissions. So a private TileMark entry creates only the three diagnostic entities, which do not contain library contents. Turn on **Allow all Home Assistant users to view this library** (or reconfigure it) to opt into the **Links** and **Broken links** sensors as well. Turning sharing off again deletes those two sensors from the entity list instead of leaving them as "no longer provided". When the recorder is running, their long-term statistics are cleared as well. Raw state history remains in the recorder until its normal purge (10 days by default); use `recorder.purge_entities` if you want it removed sooner. Dashboards or automations that reference the deleted count sensors stop working until sharing is enabled again. The page itself stays owner-only while sharing is off. The device name is generic and the entity names come from translation files, so neither repeats the TileMark username.
 
 The usual entity IDs are `sensor.tilemark_last_sync`, `binary_sensor.tilemark_server_reachable`, `button.tilemark_refresh`, `sensor.tilemark_links` and `sensor.tilemark_broken_links` (Home Assistant adds a suffix for additional entries). Existing entries keep any entity IDs that Home Assistant already generated. Find actual IDs under **Settings → Devices & services → TileMark → TileMark**.
 
@@ -143,6 +143,8 @@ The sidebar's **Refresh**, the button and `tilemark.refresh` share one **30-seco
 ### Options: sidebar name and check interval
 
 Open **Settings → Devices & services → TileMark → Configure** and set **Sidebar name** to choose how this page is called in the sidebar, up to 50 characters. Leave it empty for **TileMark**. With several TileMark accounts, give each page its own name. The integration entry itself keeps its **TileMark – username** title on the integrations page.
+
+Saving this option also replaces any title set separately through Home Assistant's **Edit sidebar** dialog. Home Assistant's own panel names (`home`, `config`, `logbook`, `map`, `energy`, and similar keys) are rejected, because Home Assistant would display its translated label for those instead of the chosen name.
 
 In the same screen, set **Check interval** in minutes. It accepts **1–1440 minutes**, defaults to **5**, and reloads the entry after saving. A shorter interval checks the TileMark server more often; the open page itself polls Home Assistant every 15 seconds, so it will show new data shortly after the coordinator gets it. The page does not ask the server directly.
 
@@ -247,14 +249,16 @@ GitHub assigns a numeric repository ID automatically and it is not needed for HA
 Home Assistant does not accept a push from GitHub. The Marketplace/HACS checks for a new **published GitHub release**, shows it to the user, and the user or an automation installs it. A restart is then needed to load the new files. The `Release` GitHub Actions workflow handles the GitHub side:
 
 1. Add a `## X.Y.Z` section with the release notes to [CHANGELOG.md](CHANGELOG.md) and commit it to `main`.
-2. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter the same new version without a leading `v` (for example `0.4.0`), and run it. The workflow refuses to start if the changelog has no section for that version.
-3. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.4.0`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release whose notes combine that changelog section with GitHub's generated notes.
+2. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter the same new version without a leading `v` (for example `0.4.4`), and run it. The workflow refuses to start if the changelog has no section for that version.
+3. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.4.4`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release whose notes combine that changelog section with GitHub's generated notes.
 4. Home Assistant sees the release on its next check:
    - A repository added as a **custom repository by link** is refreshed through GitHub's API about every **48 hours**, at startup, and when you use **Update information** on it.
    - A repository in the official Marketplace catalog is read through the catalog, which is updated about every **4 hours** and checked about every **6 hours**.
 5. To refresh immediately, open **Settings → Marketplace → TileMark → ⋮ → Update information** (or the equivalent HACS action). Then install the offered update from **Settings → Updates** and restart Home Assistant.
 
-The release workflow uses the repository's `GITHUB_TOKEN` with `contents: write` and only runs when manually dispatched from `main`. The tag and the `version` in `custom_components/tilemark/manifest.json` are always kept identical by `scripts/versioning.py`. Do not edit one without the other.
+**Do not use GitHub's Releases page to create a release, or push a tag manually.** That publishes a tag but skips the version bump, so Home Assistant/HACS still see the previous version. Versions 0.4.2 and 0.4.3 were published that way and still identified the code as 0.4.1. If a release happens this way, publish a new patch version through the workflow instead of moving the published tag.
+
+The release workflow uses the repository's `GITHUB_TOKEN` with `contents: write` and only runs when manually dispatched from `main`. When it runs, the tag and the `version` in `custom_components/tilemark/manifest.json` are kept identical by `scripts/versioning.py`. Do not edit one without the other.
 
 For hands-off installation in Home Assistant, an automation can call the standard `update.install` action for the TileMark update entity whenever it shows an update. Plan for Home Assistant's restart afterward; silently restarting it is usually not desirable. HACS/Marketplace itself does not force automatic restarts.
 
@@ -262,10 +266,10 @@ The repository also runs **HACS validation** and **Hassfest** on pushes and pull
 
 ```bash
 python scripts/versioning.py check
-python scripts/versioning.py check --tag v0.3.1   # for the current release
-python scripts/versioning.py set 0.4.0           # local bump, normally done by the workflow
-python scripts/changelog.py check 0.4.0          # required before a release
-python scripts/changelog.py section 0.3.0        # notes used in the GitHub release
+python scripts/versioning.py check --tag v0.4.4   # for the current release
+python scripts/versioning.py set 0.4.5           # local bump, normally done by the workflow
+python scripts/changelog.py check 0.4.5          # required before a release
+python scripts/changelog.py section 0.4.4        # notes used in the GitHub release
 ```
 
 ## Development and tests

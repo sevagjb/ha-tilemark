@@ -28,6 +28,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import service as service_helper
+from homeassistant.helpers.recorder import DATA_INSTANCE
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
@@ -1032,12 +1033,27 @@ async def test_turning_sharing_off_removes_link_count_sensors(
     hass: HomeAssistant,
     remote_tilemark: RemoteTileMark,
     hass_admin_user: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entry = await _create_entry(
         hass, remote_tilemark, hass_admin_user.id, allow_all=True
     )
     assert _entity_entry_for(hass, entry, "links") is not None
     assert _entity_entry_for(hass, entry, "broken_links") is not None
+    links_entity_id = _entity_id_for(hass, entry, "links")
+    broken_links_entity_id = _entity_id_for(hass, entry, "broken_links")
+
+    class FakeRecorder:
+        """Capture the statistics cleanup requested from the recorder."""
+
+        def __init__(self) -> None:
+            self.cleared: list[list[str]] = []
+
+        def async_clear_statistics(self, statistic_ids: list[str]) -> None:
+            self.cleared.append(list(statistic_ids))
+
+    recorder = FakeRecorder()
+    monkeypatch.setitem(hass.data, DATA_INSTANCE, recorder)
 
     hass.config_entries.async_update_entry(
         entry, data={**entry.data, CONF_ALLOW_ALL_USERS: False}
@@ -1049,6 +1065,7 @@ async def test_turning_sharing_off_removes_link_count_sensors(
     assert _entity_entry_for(hass, entry, "links") is None
     assert _entity_entry_for(hass, entry, "broken_links") is None
     assert _entity_entry_for(hass, entry, "last_sync") is not None
+    assert recorder.cleared == [[links_entity_id, broken_links_entity_id]]
 
 
 async def test_options_flow_sets_the_sidebar_name(
@@ -1058,7 +1075,15 @@ async def test_options_flow_sets_the_sidebar_name(
 ) -> None:
     entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
     panels = hass.data[frontend.DATA_PANELS]
-    assert panels[panel_url_path(entry.entry_id)].sidebar_title == "TileMark"
+    panel_path = panel_url_path(entry.entry_id)
+    assert panels[panel_path].sidebar_title == "TileMark"
+    # A title set through Home Assistant's Edit sidebar dialog is stored
+    # separately and would otherwise override the panel's title forever.
+    panels_config = hass.data[frontend.DATA_PANELS_CONFIG]
+    panels_config[panel_path] = {
+        "title": "Old manual sidebar title",
+        "show_in_sidebar": True,
+    }
 
     # Too long: the form comes back with an error and nothing is saved.
     result = await hass.config_entries.options.async_init(entry.entry_id)
@@ -1067,16 +1092,29 @@ async def test_options_flow_sets_the_sidebar_name(
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_SIDEBAR_TITLE: "sidebar_title_too_long"}
+    assert panels_config[panel_path]["title"] == "Old manual sidebar title"
+
+    # A built-in Home Assistant panel name would be translated to its label.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SIDEBAR_TITLE: "home", CONF_SCAN_INTERVAL: 5}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_SIDEBAR_TITLE: "sidebar_title_reserved"}
+    assert panels_config[panel_path]["title"] == "Old manual sidebar title"
 
     # Extra spaces are tidied and the page is renamed after the reload.
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_SIDEBAR_TITLE: "  TileMark   Apps ", CONF_SCAN_INTERVAL: 5}
+        result["flow_id"],
+        {CONF_SIDEBAR_TITLE: "  TileMark   Apps ", CONF_SCAN_INTERVAL: 5},
     )
     await hass.async_block_till_done(wait_background_tasks=True)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_SIDEBAR_TITLE] == "TileMark Apps"
     panels = hass.data[frontend.DATA_PANELS]
-    assert panels[panel_url_path(entry.entry_id)].sidebar_title == "TileMark Apps"
+    assert panels[panel_path].sidebar_title == "TileMark Apps"
+    # Saving the Sidebar name clears only the old title override; other
+    # customisations made in the same dialog stay in place.
+    assert panels_config[panel_path] == {"show_in_sidebar": True}
     # The entry's own title (integrations page) is unchanged.
     assert entry.title == "TileMark – Ada"
 
@@ -1087,4 +1125,4 @@ async def test_options_flow_sets_the_sidebar_name(
     )
     await hass.async_block_till_done(wait_background_tasks=True)
     panels = hass.data[frontend.DATA_PANELS]
-    assert panels[panel_url_path(entry.entry_id)].sidebar_title == "TileMark"
+    assert panels[panel_path].sidebar_title == "TileMark"

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.4
+
+Fixes the release metadata for 0.4.2/0.4.3 and follows up the review of those releases.
+
+### Fixed
+
+- **Version metadata is correct again.** The 0.4.2 and 0.4.3 releases were created outside the Release workflow, so their `manifest.json`, `const.py`, `package.json` and `package-lock.json` still said 0.4.1. Starting with 0.4.4, the version files, annotated tag and release are created together by the Release workflow. Install 0.4.4 to replace the mislabelled 0.4.3 installation.
+- **Turning sharing off clears long-term statistics.** Removing the **Links** and **Broken links** sensors from the entity registry left their recorder statistics behind indefinitely. With the recorder running, those two statistic IDs are now cleared as well. Raw state history follows the recorder's normal purge policy (10 days by default), and dashboards or automations that use the removed sensors stop working until sharing is enabled again.
+- **Sidebar names that Home Assistant would translate are rejected.** Names such as `home`, `config`, `logbook`, `map` or `energy` collide with Home Assistant's `panel.*` translations. They now show a form error instead of silently displaying another label.
+- **The Sidebar name option wins over an older Edit sidebar title.** Saving the TileMark options now clears a previously stored title override for this panel while keeping other Edit sidebar settings (icon, visibility, admin requirement). This only touches this entry's panel, not any other Home Assistant page.
+- **The menu button is hidden in kiosk mode.** Kiosk mode is meant to hide Home Assistant's navigation affordances; the custom ☰ button no longer appears there.
+
+### Development
+
+- The new code is formatted and lint-clean again, including import ordering and the options-flow tests.
+- The README documents the recorder-history behaviour and warns that releases must go through the Release workflow, never through GitHub's manual Releases page or a manually pushed tag.
+
 ## 0.4.3
 
 Choose the sidebar name, and the TileMark sidebar icon no longer stays blank.

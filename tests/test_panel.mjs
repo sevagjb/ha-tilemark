@@ -524,6 +524,17 @@ test("the phone menu button opens Home Assistant's navigation drawer", async () 
   assert.equal(page.dataset.menu, "true");
   element.hass = { ...env.hass, dockedSidebar: "docked" };
   assert.equal(page.dataset.menu, "false");
+  // Kiosk mode intentionally hides Home Assistant's own navigation affordances.
+  element.narrow = true;
+  element.hass = { ...env.hass, narrow: true, kioskMode: true };
+  assert.equal(page.dataset.menu, "false");
+  element.hass = { ...env.hass, narrow: false, dockedSidebar: "always_hidden", kioskMode: true };
+  assert.equal(page.dataset.menu, "false");
+  element.narrow = false;
+  element.hass = { ...env.hass, dockedSidebar: "always_hidden", kioskMode: false };
+  assert.equal(page.dataset.menu, "true");
+  element.hass = { ...env.hass, dockedSidebar: "docked", kioskMode: false };
+  assert.equal(page.dataset.menu, "false");
 
   const events = [];
   env.window.document.addEventListener("hass-toggle-menu", (event) => events.push(event));

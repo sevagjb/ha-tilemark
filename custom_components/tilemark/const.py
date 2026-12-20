@@ -23,6 +23,32 @@ MAX_SCAN_INTERVAL_MINUTES = 24 * 60
 DEFAULT_SIDEBAR_TITLE = NAME
 MAX_SIDEBAR_TITLE_LENGTH = 50
 
+# Home Assistant's frontend turns a custom panel's title into the translation
+# key ``panel.<title>``. These built-in panel keys would therefore replace a
+# chosen sidebar name with another label (for example "home" -> "Overview").
+RESERVED_SIDEBAR_TITLES = frozenset(
+    {
+        "apps",
+        "calendar",
+        "climate",
+        "config",
+        "demo",
+        "energy",
+        "history",
+        "home",
+        "light",
+        "logbook",
+        "maintenance",
+        "map",
+        "media_browser",
+        "notfound",
+        "profile",
+        "security",
+        "states",
+        "todo",
+    }
+)
+
 MANUAL_REFRESH_COOLDOWN_SECONDS = 30
 PAGE_AUTO_POLL_SECONDS = 15
 

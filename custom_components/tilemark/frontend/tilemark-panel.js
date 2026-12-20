@@ -602,7 +602,8 @@ class TileMarkPanel extends HTMLElement {
   _updateMenuButton() {
     if (!this._page) return;
     const hidden = Boolean(this._hass && this._hass.dockedSidebar === "always_hidden");
-    this._page.dataset.menu = this._narrow || hidden ? "true" : "false";
+    const kiosk = Boolean(this._hass && this._hass.kioskMode);
+    this._page.dataset.menu = !kiosk && (this._narrow || hidden) ? "true" : "false";
   }
 
   connectedCallback() {
