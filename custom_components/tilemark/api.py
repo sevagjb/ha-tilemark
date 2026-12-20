@@ -47,6 +47,7 @@ class TileMarkSyncUnavailable(TileMarkError):
 
 
 _ETAG_RE = re.compile(r"[ -~]{1,512}")
+_READ_CHUNK_SIZE = 64 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +92,30 @@ class TileMarkClient:
             headers["If-None-Match"] = etag
         return headers
 
+    @staticmethod
+    async def _read_limited(
+        content: aiohttp.StreamReader, limit: int, too_large_message: str
+    ) -> bytes:
+        """Read a chunked body fully, stopping after limit bytes.
+
+        ``StreamReader.read(n)`` may return a partial decoded chunk before the
+        end of the body (Cloudflare/TileMark can use chunked compression such
+        as zstd). Calling it once and assuming the result is the whole JSON
+        document truncates larger libraries. Keep reading until EOF, but stop
+        as soon as the size limit is crossed.
+        """
+        chunks: list[bytes] = []
+        total = 0
+        while total <= limit:
+            chunk = await content.read(min(_READ_CHUNK_SIZE, limit + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > limit:
+                raise TileMarkInvalidResponse(too_large_message)
+        return b"".join(chunks)
+
     async def async_fetch_library(self, etag: str = "") -> SyncFetch:
         """Fetch metadata and links, or confirm they did not change."""
         timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT)
@@ -117,11 +142,11 @@ class TileMarkClient:
                 if status != 200:
                     raise TileMarkCannotConnect(f"TileMark returned HTTP {status}.")
 
-                body = await response.content.read(MAX_SYNC_BYTES + 1)
-                if len(body) > MAX_SYNC_BYTES:
-                    raise TileMarkInvalidResponse(
-                        "The TileMark library is too large to display."
-                    )
+                body = await self._read_limited(
+                    response.content,
+                    MAX_SYNC_BYTES,
+                    "The TileMark library is too large to display.",
+                )
                 response_etag = response.headers.get("ETag", "")
                 if not _ETAG_RE.fullmatch(response_etag):
                     response_etag = ""
@@ -179,9 +204,11 @@ class TileMarkClient:
                     )
                 if (response.content_length or 0) > MAX_PICTURE_BYTES:
                     raise TileMarkInvalidResponse("The thumbnail is too large.")
-                body = await response.content.read(MAX_PICTURE_BYTES + 1)
-                if len(body) > MAX_PICTURE_BYTES:
-                    raise TileMarkInvalidResponse("The thumbnail is too large.")
+                body = await self._read_limited(
+                    response.content,
+                    MAX_PICTURE_BYTES,
+                    "The thumbnail is too large.",
+                )
         except TileMarkError:
             raise
         except TimeoutError as err:

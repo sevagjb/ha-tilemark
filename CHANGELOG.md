@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1
+
+Fixes adding a new TileMark entry or refreshing a larger library when TileMark is behind a proxy that sends a chunked compressed response (for example Cloudflare with zstd).
+
+### Fixed
+
+- **Read the entire chunked response.** The sync and picture clients called `StreamReader.read(limit)` once and assumed the result contained the whole body. For chunked zstd/gzip responses aiohttp can return only part of the decoded body, so a large library failed JSON parsing with **"That server did not return a TileMark 2.17+ sync library"** even though the address and sync key were correct and the server showed the key as connected. Both clients now keep reading chunks until EOF while still stopping at the size limit.
+- **Large responses no longer look like an invalid server.** This affected both adding an integration entry (config-flow validation) and later refreshes of an existing entry.
+
 ## 0.4.0
 
 Stabilises automatic updates, tightens privacy around entities and refresh actions, and adds phone and Home Assistant theme support.

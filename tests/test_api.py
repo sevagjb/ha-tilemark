@@ -31,13 +31,21 @@ def _payload() -> dict[str, Any]:
 
 
 class _Content:
-    def __init__(self, body: bytes) -> None:
+    def __init__(self, body: bytes, chunk_size: int | None = None) -> None:
         self._body = body
+        self._offset = 0
+        self._chunk_size = chunk_size
 
     async def read(self, size: int = -1) -> bytes:
-        if size < 0:
-            return self._body
-        return self._body[:size]
+        if self._offset >= len(self._body):
+            return b""
+        remaining = len(self._body) - self._offset
+        amount = remaining if size < 0 else min(size, remaining)
+        if self._chunk_size is not None:
+            amount = min(amount, self._chunk_size)
+        chunk = self._body[self._offset : self._offset + amount]
+        self._offset += len(chunk)
+        return chunk
 
 
 class _Response:
@@ -48,10 +56,11 @@ class _Response:
         body: bytes = b"",
         headers: dict[str, str] | None = None,
         content_length: int | None = None,
+        chunk_size: int | None = None,
     ) -> None:
         self.status = status
         self.headers = headers or {}
-        self.content = _Content(body)
+        self.content = _Content(body, chunk_size)
         self.content_length = content_length
 
     async def __aenter__(self) -> Self:
@@ -104,6 +113,41 @@ async def test_fetch_library_returns_not_modified_without_a_library() -> None:
     assert fetched.not_modified is True
     assert fetched.library is None
     assert fetched.etag == '"abc"'
+
+
+@pytest.mark.asyncio
+async def test_fetch_library_reads_a_chunked_response_to_eof() -> None:
+    """aiohttp StreamReader.read(n) can return part of a chunked body.
+
+    Cloudflare/TileMark can send large sync responses with chunked zstd/gzip
+    encoding. One read must not be mistaken for the complete JSON document.
+    """
+    body = json.dumps(_payload()).encode()
+    session = _Session(
+        _Response(200, body=body, headers={"ETag": '"chunked"'}, chunk_size=7),
+    )
+    client = TileMarkClient(session, BASE, KEY)  # type: ignore[arg-type]
+
+    fetched = await client.async_fetch_library()
+
+    assert fetched.library is not None
+    assert fetched.library.username == "Ada"
+    assert fetched.etag == '"chunked"'
+
+
+@pytest.mark.asyncio
+async def test_fetch_library_enforces_size_limit_on_a_chunked_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from custom_components.tilemark import api as api_module
+
+    monkeypatch.setattr(api_module, "MAX_SYNC_BYTES", 10)
+    body = json.dumps(_payload()).encode()
+    client = TileMarkClient(  # type: ignore[arg-type]
+        _Session(_Response(200, body=body, chunk_size=3)), BASE, KEY
+    )
+    with pytest.raises(TileMarkInvalidResponse, match="too large"):
+        await client.async_fetch_library()
 
 
 @pytest.mark.asyncio
@@ -177,6 +221,16 @@ async def test_picture_fetch_uses_sync_picture_endpoint_and_checks_signature() -
     assert call["headers"]["Authorization"] == f"Bearer {KEY}"
     assert call["headers"]["Accept"] == "image/webp"
     assert call["allow_redirects"] is False
+
+
+@pytest.mark.asyncio
+async def test_picture_fetch_reads_a_chunked_response_to_eof() -> None:
+    webp = b"RIFF" + b"\x00" * 4 + b"WEBP" + b"rest"
+    client = TileMarkClient(  # type: ignore[arg-type]
+        _Session(_Response(200, body=webp, chunk_size=4)), BASE, KEY
+    )
+
+    assert await client.async_fetch_picture("10-123-abc.webp") == webp
 
 
 @pytest.mark.asyncio
