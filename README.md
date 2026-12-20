@@ -279,6 +279,8 @@ The repository has no runtime Python packages of its own; Home Assistant already
 ```bash
 # Python tests: real Home Assistant 2026.12.2 test instance + fake remote server
 pip install -r requirements_test.txt
+ruff check custom_components tests
+ruff format --check custom_components tests
 pytest -q
 
 # Sidebar JavaScript tests: jsdom, no browser needed
