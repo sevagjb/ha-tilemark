@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.8
+
+Publishes the 0.4.7 documentation and TileMark 2.18.1 naming updates with correct version metadata.
+
+### Fixed
+
+- **Version metadata is correct again.** The 0.4.7 release was published outside the Release workflow, so its `manifest.json`, `const.py`, `package.json` and `package-lock.json` still said 0.4.6. Starting with 0.4.8, the version files, annotated tag and release are created together by the Release workflow. Install 0.4.8 to replace the mislabelled 0.4.7 installation.
+
+### Changed
+
+- **TileMark 2.18.1 sync menu names.** The setup text and README now use **Your account → Sync with another TileMark**, **Let others sync from this one**, and **Settings → Connections**.
+- **Updated README.** Install instructions now use the Home Assistant Marketplace wording and the My Home Assistant integration badge, and the release instructions include the corrected version examples.
+
 ## 0.4.6
 
 Brings two more original TileMark page behaviors to the sidebar.
