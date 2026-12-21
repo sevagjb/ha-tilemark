@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
+from homeassistant import const as ha_const
 from homeassistant.components import frontend
 from homeassistant.components.http import KEY_HASS_USER
 from homeassistant.config_entries import (
@@ -15,7 +16,6 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
-from homeassistant.const import EVENT_PANELS_UPDATED
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.http import current_request
 from homeassistant.helpers.selector import (
@@ -61,15 +61,27 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _clear_panel_title_override(hass: HomeAssistant, entry_id: str) -> None:
-    """Remove a title saved by Home Assistant's Edit sidebar dialog.
+    """Remove a title saved by Home Assistant's Edit sidebar dialog, if supported.
 
     The frontend applies that stored override after the title supplied by
-    ``panel_custom``. The Sidebar name option is presented as the integration's
-    title setting, so saving options makes it authoritative while leaving any
-    other per-panel overrides (icon, visibility, admin requirement) intact.
+    ``panel_custom``. This cleanup is best-effort because it uses frontend
+    storage details that are not a public API; if Home Assistant renames or
+    removes them, Configure must still save the options. Other per-panel
+    overrides (icon, visibility, admin requirement) are left intact.
     """
-    panels_config = hass.data.get(frontend.DATA_PANELS_CONFIG)
-    if not isinstance(panels_config, dict):
+    config_key = getattr(frontend, "DATA_PANELS_CONFIG", None)
+    store_key = getattr(frontend, "DATA_PANELS_STORE", None)
+    save_delay = getattr(frontend, "PANELS_SAVE_DELAY", None)
+    event_type = getattr(ha_const, "EVENT_PANELS_UPDATED", None)
+    if any(value is None for value in (config_key, store_key, save_delay, event_type)):
+        _LOGGER.debug(
+            "Skipping sidebar title override cleanup: Home Assistant "
+            "frontend internals are unavailable"
+        )
+        return
+    panels_config = hass.data.get(config_key)
+    store = hass.data.get(store_key)
+    if not isinstance(panels_config, dict) or not hasattr(store, "async_delay_save"):
         return
     url_path = panel_url_path(entry_id)
     override = panels_config.get(url_path)
@@ -81,9 +93,8 @@ def _clear_panel_title_override(hass: HomeAssistant, entry_id: str) -> None:
         panels_config[url_path] = updated
     else:
         panels_config.pop(url_path, None)
-    if (store := hass.data.get(frontend.DATA_PANELS_STORE)) is not None:
-        store.async_delay_save(lambda: panels_config, frontend.PANELS_SAVE_DELAY)
-    hass.bus.async_fire(EVENT_PANELS_UPDATED)
+    store.async_delay_save(lambda: panels_config, save_delay)
+    hass.bus.async_fire(event_type)
 
 
 class InvalidBaseUrl(ValueError):
@@ -354,7 +365,8 @@ class TileMarkOptionsFlow(OptionsFlowWithReload):
             except SidebarTitleError as err:
                 errors[CONF_SIDEBAR_TITLE] = err.error_key
             else:
-                _clear_panel_title_override(self.hass, self.config_entry.entry_id)
+                if title != sidebar_title(self.config_entry):
+                    _clear_panel_title_override(self.hass, self.config_entry.entry_id)
                 return self.async_create_entry(
                     data={
                         CONF_SIDEBAR_TITLE: title,

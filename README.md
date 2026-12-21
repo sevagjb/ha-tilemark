@@ -144,7 +144,7 @@ The sidebar's **Refresh**, the button and `tilemark.refresh` share one **30-seco
 
 Open **Settings → Devices & services → TileMark → Configure** and set **Sidebar name** to choose how this page is called in the sidebar, up to 50 characters. Leave it empty for **TileMark**. With several TileMark accounts, give each page its own name. The integration entry itself keeps its **TileMark – username** title on the integrations page.
 
-Saving this option also replaces any title set separately through Home Assistant's **Edit sidebar** dialog. Home Assistant's own panel names (`home`, `config`, `logbook`, `map`, `energy`, and similar keys) are rejected, because Home Assistant would display its translated label for those instead of the chosen name.
+Changing the **Sidebar name** to a different value also replaces any title set separately through Home Assistant's **Edit sidebar** dialog. Changing only the check interval leaves that manually chosen title untouched. The cleanup uses Home Assistant frontend internals; if a future Home Assistant removes them, it is skipped rather than failing Configure. Home Assistant's own panel names (`home`, `config`, `logbook`, `map`, `energy`, and similar keys) are rejected, because Home Assistant would display its translated label for those instead of the chosen name.
 
 In the same screen, set **Check interval** in minutes. It accepts **1–1440 minutes**, defaults to **5**, and reloads the entry after saving. A shorter interval checks the TileMark server more often; the open page itself polls Home Assistant every 15 seconds, so it will show new data shortly after the coordinator gets it. The page does not ask the server directly.
 
@@ -249,8 +249,8 @@ GitHub assigns a numeric repository ID automatically and it is not needed for HA
 Home Assistant does not accept a push from GitHub. The Marketplace/HACS checks for a new **published GitHub release**, shows it to the user, and the user or an automation installs it. A restart is then needed to load the new files. The `Release` GitHub Actions workflow handles the GitHub side:
 
 1. Add a `## X.Y.Z` section with the release notes to [CHANGELOG.md](CHANGELOG.md) and commit it to `main`.
-2. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter the same new version without a leading `v` (for example `0.4.4`), and run it. The workflow refuses to start if the changelog has no section for that version.
-3. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.4.4`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release whose notes combine that changelog section with GitHub's generated notes.
+2. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter the same new version without a leading `v` (for example `0.4.5`), and run it. The workflow refuses to start if the changelog has no section for that version.
+3. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.4.5`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release whose notes combine that changelog section with GitHub's generated notes.
 4. Home Assistant sees the release on its next check:
    - A repository added as a **custom repository by link** is refreshed through GitHub's API about every **48 hours**, at startup, and when you use **Update information** on it.
    - A repository in the official Marketplace catalog is read through the catalog, which is updated about every **4 hours** and checked about every **6 hours**.
@@ -266,10 +266,10 @@ The repository also runs **HACS validation** and **Hassfest** on pushes and pull
 
 ```bash
 python scripts/versioning.py check
-python scripts/versioning.py check --tag v0.4.4   # for the current release
-python scripts/versioning.py set 0.4.5           # local bump, normally done by the workflow
-python scripts/changelog.py check 0.4.5          # required before a release
-python scripts/changelog.py section 0.4.4        # notes used in the GitHub release
+python scripts/versioning.py check --tag v0.4.5   # for the current release
+python scripts/versioning.py set 0.4.6           # local bump, normally done by the workflow
+python scripts/changelog.py check 0.4.6          # required before a release
+python scripts/changelog.py section 0.4.5        # notes used in the GitHub release
 ```
 
 ## Development and tests

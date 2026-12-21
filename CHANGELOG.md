@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.5
+
+Fixes two Configure edge cases from the 0.4.4 title handling.
+
+### Fixed
+
+- **Changing only the check interval no longer clears a manual sidebar title.** Home Assistant's **Edit sidebar** title is now cleared only when the **Sidebar name** field actually changes. Saving unrelated options leaves that title in place.
+- **The title cleanup cannot break Configure on a future Home Assistant.** The cleanup now checks that the frontend constants, storage object and event still exist and skips itself when they do not. The options are saved normally, and a manually chosen sidebar title remains in effect until the integration option is changed again.
+
 ## 0.4.4
 
 Fixes the release metadata for 0.4.2/0.4.3 and follows up the review of those releases.

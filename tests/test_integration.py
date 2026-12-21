@@ -1118,6 +1118,24 @@ async def test_options_flow_sets_the_sidebar_name(
     # The entry's own title (integrations page) is unchanged.
     assert entry.title == "TileMark – Ada"
 
+    # Changing only the interval must not discard a title chosen manually in
+    # Home Assistant's own Edit sidebar dialog.
+    panels_config[panel_path] = {
+        "title": "Manual title chosen after TileMark options",
+        "show_in_sidebar": True,
+    }
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SIDEBAR_TITLE: "TileMark Apps", CONF_SCAN_INTERVAL: 7}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_SCAN_INTERVAL] == 7
+    assert (
+        panels_config[panel_path]["title"]
+        == "Manual title chosen after TileMark options"
+    )
+
     # An empty name goes back to the default.
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
@@ -1126,3 +1144,38 @@ async def test_options_flow_sets_the_sidebar_name(
     await hass.async_block_till_done(wait_background_tasks=True)
     panels = hass.data[frontend.DATA_PANELS]
     assert panels[panel_path].sidebar_title == "TileMark"
+    # The title is now changed, so a manual override is cleared; the unrelated
+    # visibility override is still kept.
+    assert panels_config[panel_path] == {"show_in_sidebar": True}
+
+
+async def test_options_flow_survives_missing_frontend_internals(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The best-effort title override cleanup must never break Configure."""
+    from types import SimpleNamespace
+
+    from custom_components.tilemark import config_flow as config_flow_module
+
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    panel_path = panel_url_path(entry.entry_id)
+    panels_config = hass.data[frontend.DATA_PANELS_CONFIG]
+    panels_config[panel_path] = {"title": "Manual title", "show_in_sidebar": True}
+
+    # Simulate a future Home Assistant where the private frontend attributes
+    # used by the optional cleanup have been renamed or removed.
+    monkeypatch.setattr(config_flow_module, "frontend", SimpleNamespace())
+    monkeypatch.setattr(config_flow_module, "ha_const", SimpleNamespace())
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SIDEBAR_TITLE: "TileMark Safe", CONF_SCAN_INTERVAL: 5}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_SIDEBAR_TITLE] == "TileMark Safe"
+    assert panels_config[panel_path]["title"] == "Manual title"

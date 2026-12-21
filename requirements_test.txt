@@ -9,3 +9,7 @@ home-assistant-frontend==20261125.5
 
 # Formatting and lint gate shared by the Tests and Release workflows.
 ruff==0.17.8
+
+# pytest-homeassistant 2026.12.2's Bluetooth fixture still patches an API that
+# habluetooth 10 removed. Keep the test dependency at the supported release.
+habluetooth==9.0.0
