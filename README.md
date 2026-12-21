@@ -38,8 +38,8 @@ A full interactive TileMark page embedded in Home Assistant would be a different
 
 ## Requirements
 
-- A running external TileMark server, version **2.17 or newer** (the sync v1 API). The integration is aimed at TileMark 2.18.0's API.
-- Home Assistant **2026.12.0 or newer** with custom integrations (Home Assistant OS, Supervised, Container or Core all work). The options screen needs current config-entry APIs, so `hacs.json` declares this minimum. Tested against **Home Assistant 2026.12.2**. The built-in Marketplace (HACS on Home Assistant 2026.10 or older) is optional.
+- A running external TileMark server, version **2.17 or newer** (the sync v1 API). The integration is written for the TileMark 2.18 sync API.
+- Home Assistant **2026.12.0 or newer** with custom integrations (Home Assistant OS, Supervised, Container or Core all work). The options screen needs current config-entry APIs, so `hacs.json` declares this minimum. Tested against **Home Assistant 2026.12.2**. Install it through the Home Assistant Marketplace or, if you use it, HACS.
 - The TileMark server must be reachable from Home Assistant itself, not just from your browser.
 - Use the server's **https** address where possible. Plain `http` works on a trusted network but sends the sync key unencrypted. A self-signed certificate, a login page in front of TileMark (Cloudflare Access and similar), or an HTTP-to-HTTPS redirect is not handled; use the final https address and a valid certificate.
 
@@ -51,7 +51,7 @@ Click the button to open **TileMark** in your Home Assistant Marketplace. If the
 
 ### Marketplace / HACS (recommended)
 
-1. Open **Settings → Marketplace** on Home Assistant 2026.11 or newer (on 2026.10 or older, open **HACS**).
+1. Open **Settings → Marketplace** (or **HACS**, if you use it).
 2. Open the custom-repositories option and add `https://github.com/sevagjb/ha-tilemark` with category **Integration**.
 3. Install **TileMark**, then restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration → TileMark**.
@@ -66,8 +66,8 @@ Copy `custom_components/tilemark` from this repository into your Home Assistant 
 
 On the external TileMark server, signed in as the account you want to display:
 
-1. Open **👤 Your account → Copy of another TileMark**.
-2. Under **Let another TileMark follow this one**, choose **Create sync key** and name it something like *Home Assistant integration*.
+1. Open **👤 Your account → Sync with another TileMark**.
+2. Under **Let others sync from this one**, choose **Create sync key** and name it something like *Home Assistant integration*.
 3. Copy the key shown once. It starts with `tmsync_`.
 
 A sync key can read that one account's links, notes and pictures and nothing else. It cannot change anything or sign in. Treat it like a password. Create a separate key per TileMark consumer so you can remove one without affecting the other. The same screen lets you remove the key later.
@@ -239,7 +239,7 @@ Each group header has **XS, S, M and L** buttons. Use them to give that group it
 
 1. Go to **Settings → Devices & services → TileMark → ⋮ → Delete**. Its sidebar page disappears and no TileMark server data is changed.
 2. If installed manually, also remove `custom_components/tilemark`.
-3. Revoke the *Home Assistant integration* sync key on the TileMark server under **Your account → Copy of another TileMark** (or **Settings → Connections**).
+3. Revoke the *Home Assistant integration* sync key on the TileMark server under **Your account → Sync with another TileMark** (or **Settings → Connections**).
 
 Removing the TileMark add-on is a separate choice; this integration never does it for you.
 
@@ -258,8 +258,8 @@ GitHub assigns a numeric repository ID automatically and it is not needed for HA
 Home Assistant does not accept a push from GitHub. The Marketplace/HACS checks for a new **published GitHub release**, shows it to the user, and the user or an automation installs it. A restart is then needed to load the new files. The `Release` GitHub Actions workflow handles the GitHub side:
 
 1. Add a `## X.Y.Z` section with the release notes to [CHANGELOG.md](CHANGELOG.md) and commit it to `main`.
-2. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter the same new version without a leading `v` (for example `0.4.5`), and run it. The workflow refuses to start if the changelog has no section for that version.
-3. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.4.5`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release whose notes combine that changelog section with GitHub's generated notes.
+2. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter the same new version without a leading `v` (for example `0.4.7`), and run it. The workflow refuses to start if the changelog has no section for that version.
+3. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.4.7`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release whose notes combine that changelog section with GitHub's generated notes.
 4. Home Assistant sees the release on its next check:
    - A repository added as a **custom repository by link** is refreshed through GitHub's API about every **48 hours**, at startup, and when you use **Update information** on it.
    - A repository in the official Marketplace catalog is read through the catalog, which is updated about every **4 hours** and checked about every **6 hours**.
@@ -275,10 +275,10 @@ The repository also runs **HACS validation** and **Hassfest** on pushes and pull
 
 ```bash
 python scripts/versioning.py check
-python scripts/versioning.py check --tag v0.4.5   # for the current release
-python scripts/versioning.py set 0.4.6           # local bump, normally done by the workflow
-python scripts/changelog.py check 0.4.6          # required before a release
-python scripts/changelog.py section 0.4.5        # notes used in the GitHub release
+python scripts/versioning.py check --tag v0.4.6   # for the current release
+python scripts/versioning.py set 0.4.7           # local bump, normally done by the workflow
+python scripts/changelog.py check 0.4.7          # required before a release
+python scripts/changelog.py section 0.4.6        # notes used in the GitHub release
 ```
 
 ## Development and tests
