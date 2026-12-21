@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to TileMark",
-        "description": "Enter the address of an existing TileMark 2.17+ server and a sync key for your account. Create the key on the server under Your account → Copy of another TileMark. The page in Home Assistant is read-only.",
+        "description": "Enter the address of an existing TileMark 2.17+ server and a sync key for your account. Create the key on the server under Your account → Sync with another TileMark. The page in Home Assistant is read-only.",
         "data": {
           "base_url": "TileMark server address",
           "sync_key": "Sync key",
