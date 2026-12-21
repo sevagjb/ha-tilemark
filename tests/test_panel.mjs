@@ -247,7 +247,8 @@ test("uses TileMark's side-panel layout, both collections, and original card det
   clickSidebar(element, "1");
   assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "Home");
   assert.equal(element.shadowRoot.getElementById("ptitleCount").textContent, "2 links");
-  assert.deepEqual(cardTitles(element), ["Soup", "Docs"]);
+  // A parent group now shows its own links, then each subgroup in its own block.
+  assert.deepEqual(cardTitles(element), ["Docs", "Soup"]);
   assert.equal(sidebarItem(element, "1").getAttribute("aria-current"), "page");
 
   clickSidebar(element, "2");
@@ -288,6 +289,136 @@ test("uses TileMark's side-panel layout, both collections, and original card det
   assert.equal(element.shadowRoot.activeElement, search);
 
   element.remove();
+});
+
+test("folds subgroups in the sidebar and remembers which parents are open", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  const twist = () => element.shadowRoot.querySelector('#side button[data-subfold="1"]');
+  const box = () => element.shadowRoot.querySelector('#side .gsubs[data-subgroups="1"]');
+
+  assert.ok(twist());
+  assert.equal(twist().getAttribute("aria-expanded"), "false");
+  assert.equal(twist().getAttribute("aria-controls"), box().id);
+  assert.equal(box().hidden, true);
+  assert.equal(sidebarItem(element, "1").classList.contains("has-subs"), true);
+
+  // Folding a subfolder does not change the selected group.
+  twist().focus();
+  twist().click();
+  assert.equal(box().hidden, false);
+  assert.equal(twist().getAttribute("aria-expanded"), "true");
+  assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "All links");
+  assert.equal(element.shadowRoot.activeElement.dataset.subfold, "1");
+  twist().click();
+  assert.equal(box().hidden, true);
+
+  // Opening the parent group opens its subfolders; selecting a subgroup keeps
+  // the parent branch visible.
+  clickSidebar(element, "1");
+  assert.equal(box().hidden, false);
+  assert.equal(twist().getAttribute("aria-expanded"), "true");
+  clickSidebar(element, "2");
+  assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
+
+  const key = Object.keys(env.window.localStorage).find((name) => name.startsWith("tilemark.groupState.v1."));
+  assert.ok(key);
+  const saved = JSON.parse(env.window.localStorage.getItem(key));
+  assert.equal(saved.openSubs.includes("1"), true);
+
+  // The open state is per entry and survives a fresh panel in the same browser.
+  element.remove();
+  const reopened = addPanel(env);
+  await flush();
+  assert.equal(reopened._openSubs.has("1"), true);
+  assert.equal(reopened.shadowRoot.querySelector('#side .gsubs[data-subgroups="1"]').hidden, false);
+
+  // Sections layout fold state is remembered too.
+  reopened.shadowRoot.getElementById("settingsBtn").click();
+  clickSetting(reopened, "layout", "sections");
+  reopened._closeSettings();
+  reopened.shadowRoot.querySelector('#sectionsList button[data-section="g1"]').click();
+  assert.equal(reopened._collapsedGroups.has("g1"), true);
+  reopened.remove();
+  const again = addPanel(env);
+  await flush();
+  assert.equal(again._collapsedGroups.has("g1"), true);
+  assert.equal(
+    again.shadowRoot.querySelector('#sectionsList .section[data-section-key="g1"]').classList.contains("collapsed"),
+    true,
+  );
+  again.remove();
+});
+
+test("gives each group its own tile size with parent inheritance and remembers it", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  const listFor = (root, key) => root.shadowRoot.querySelector(`#listGrid .list[data-group-list="${key}"]`);
+  const sizeButton = (scope, key, value) =>
+    scope.querySelector(`button[data-group-size-key="${key}"][data-group-size-value="${value}"]`);
+
+  // All links and special views keep using the page-wide size.
+  assert.equal(element.shadowRoot.getElementById("ptitleSize").hidden, true);
+  assert.equal(element.shadowRoot.querySelector("#listGrid .list").dataset.size, "m");
+
+  clickSidebar(element, "1");
+  assert.equal(element.shadowRoot.getElementById("ptitleSize").hidden, false);
+  assert.equal(listFor(element, "1").dataset.size, "m");
+  assert.equal(listFor(element, "2").dataset.size, "m");
+
+  // A group's own size is inherited by a subgroup without one of its own.
+  let button = sizeButton(element.shadowRoot.getElementById("ptitleSize"), "1", "l");
+  assert.ok(button);
+  button.focus();
+  button.click();
+  assert.equal(listFor(element, "1").dataset.size, "l");
+  assert.equal(listFor(element, "2").dataset.size, "l");
+  assert.equal(element.shadowRoot.activeElement.dataset.groupSizeValue, "l");
+
+  // The subgroup can override its parent independently.
+  button = sizeButton(element.shadowRoot.querySelector('#listGrid [data-group-block="2"]'), "2", "s");
+  assert.ok(button);
+  button.click();
+  assert.equal(listFor(element, "1").dataset.size, "l");
+  assert.equal(listFor(element, "2").dataset.size, "s");
+
+  const key = Object.keys(env.window.localStorage).find((name) => name.startsWith("tilemark.groupState.v1."));
+  assert.ok(key);
+  assert.deepEqual(JSON.parse(env.window.localStorage.getItem(key)).sizes, { 1: "l", 2: "s" });
+
+  element.remove();
+  const reopened = addPanel(env);
+  await flush();
+  clickSidebar(reopened, "1");
+  assert.equal(listFor(reopened, "1").dataset.size, "l");
+  assert.equal(listFor(reopened, "2").dataset.size, "s");
+
+  // Clicking the active size again removes the subgroup's own size, so it
+  // inherits its parent's L again.
+  button = sizeButton(
+    reopened.shadowRoot.querySelector('#listGrid [data-group-block="2"]'),
+    "2",
+    "s",
+  );
+  button.click();
+  assert.equal(listFor(reopened, "2").dataset.size, "l");
+
+  // The Sections layout has the same independently sized group grids.
+  reopened.shadowRoot.getElementById("settingsBtn").click();
+  clickSetting(reopened, "layout", "sections");
+  reopened._closeSettings();
+  const sectionFor = (key) => reopened.shadowRoot.querySelector(`#sectionsList .section[data-section-key="${key}"]`);
+  const gridFor = (key) => sectionFor(key).querySelector(".grid");
+  assert.equal(gridFor("g1").dataset.size, "l");
+  assert.equal(gridFor("g2").dataset.size, "l");
+  button = sizeButton(sectionFor("g2").querySelector(".sec-head-row"), "2", "xs");
+  assert.ok(button);
+  button.click();
+  assert.equal(gridFor("g1").dataset.size, "l");
+  assert.equal(gridFor("g2").dataset.size, "xs");
+  reopened.remove();
 });
 
 test("supports TileMark's Classic and Workshop styles, modes, sections, sizes and compact options", async () => {

@@ -15,6 +15,7 @@ const TILEMARK_ELEMENT = "tilemark-panel";
 const PAGE_SIZE = 120;
 const PICTURE_CONCURRENCY = 4;
 const PREFS_KEY = "tilemark.viewerPrefs.v1";
+const GROUP_STATE_PREFIX = "tilemark.groupState.v1.";
 const AUTO_POLL_MS = 15000;
 const MANUAL_REFRESH_COOLDOWN_MS = 30000;
 
@@ -33,6 +34,9 @@ const PREF_VALUES = {
   layout: ["panel", "sections"],
   size: ["xs", "s", "m", "l"],
 };
+
+const SIZE_SHORT = { xs: "XS", s: "S", m: "M", l: "L" };
+const SIZE_NAMES = { xs: "Extra small", s: "Small", m: "Medium", l: "Large" };
 
 const STYLES = `
   :host { display: block; height: 100%; min-height: 0; }
@@ -139,6 +143,14 @@ const STYLES = `
   }
   .gitem.child { margin-inline-start: 14px; width: calc(100% - 14px); padding-inline-start: 16px; border-radius: 0 9px 9px 0; border-inline-start: 2px solid color-mix(in srgb, var(--c, var(--muted)) 60%, var(--line)); }
   .gitem.child.on { border-inline-start-color: var(--c, var(--line)); }
+  .gwrap { position: relative; display: flex; flex-direction: column; gap: 4px; }
+  .gwrap > .gitem.has-subs { padding-inline-start: 34px; }
+  .gwrap > .tw { position: absolute; top: 6px; inset-inline-start: 4px; z-index: 1; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); display: grid; place-items: center; }
+  .tw:hover { color: var(--text); background: color-mix(in srgb, var(--c, var(--accent)) 18%, transparent); }
+  .tw:focus-visible { outline: 2px solid var(--ring); }
+  .tw svg { width: 13px; height: 13px; transition: transform .15s; }
+  .tw[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .gsubs { display: flex; flex-direction: column; gap: 4px; }
   .gitem .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 45%, transparent); }
   .gitem .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .gitem .n { color: var(--muted); font-size: 12.5px; font-weight: 400; }
@@ -148,12 +160,14 @@ const STYLES = `
   .ptitle i { width: 11px; height: 11px; border-radius: 50%; background: var(--c, var(--muted)); flex: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 45%, transparent); }
   .ptitle .pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; text-align: left; }
   .ptitle small { color: var(--muted); font-weight: 400; font-size: 13.5px; white-space: nowrap; flex: none; }
+  .ptitle .size-slot { margin-inline-start: auto; padding-inline-start: 4px; }
   .summary { color: var(--muted); font-size: 12.5px; margin: 6px 0 12px; min-height: 0; }
   .list { display: flex; flex-direction: column; gap: 10px; }
+  .group-board { display: flex; flex-direction: column; gap: 18px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card, 230px)), 1fr)); gap: 16px; }
-  .page[data-size="s"] { --card: 170px; }
-  .page[data-size="m"] { --card: 230px; }
-  .page[data-size="l"] { --card: 320px; }
+  [data-size="s"] { --card: 170px; }
+  [data-size="m"] { --card: 230px; }
+  [data-size="l"] { --card: 320px; }
   .card {
     position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
@@ -189,17 +203,21 @@ const STYLES = `
   .list .thumb img.icon { width: 40px; height: 40px; }
   .list .body { flex: 1; padding-block: 9px; padding-inline: 14px; display: flex; flex-direction: column; justify-content: center; }
   .list .title { -webkit-line-clamp: 1; }
-  .page[data-size="s"] .list .thumb { flex-basis: 96px; }
-  .page[data-size="l"] .list .thumb { flex-basis: 220px; }
+  .list[data-size="s"] .thumb { flex-basis: 96px; }
+  .list[data-size="l"] .thumb { flex-basis: 220px; }
   .section { margin-bottom: 22px; scroll-margin-top: calc(var(--hdr) + 8px); }
   .section.child { margin-inline-start: 12px; padding-inline-start: 14px; border-inline-start: 2px solid color-mix(in srgb, var(--c, var(--line)) 55%, var(--line)); }
-  .sec-head {
-    display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 6px;
-    margin-bottom: 12px; cursor: pointer; user-select: none;
-    border: 0; border-bottom: 2px solid color-mix(in srgb, var(--c, var(--accent)) 55%, var(--line));
-    border-radius: 6px 6px 0 0; background: transparent; color: var(--text); text-align: left; font: inherit;
+  .sec-head-row {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 12px;
+    border-bottom: 2px solid color-mix(in srgb, var(--c, var(--accent)) 55%, var(--line));
+    border-radius: 6px 6px 0 0;
   }
-  .section.child .sec-head { border-bottom-width: 1px; margin-bottom: 10px; }
+  .sec-head {
+    display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; padding: 7px 6px;
+    cursor: pointer; user-select: none; border: 0; border-radius: 6px 6px 0 0;
+    background: transparent; color: var(--text); text-align: left; font: inherit;
+  }
+  .section.child .sec-head-row { border-bottom-width: 1px; margin-bottom: 10px; }
   .sec-head:hover { background: color-mix(in srgb, var(--c, var(--accent)) 8%, transparent); }
   .sec-head .chev { display: inline-block; width: 14px; flex: none; color: var(--muted); transition: transform .15s; }
   .sec-head[aria-expanded="false"] .chev { transform: rotate(-90deg); }
@@ -207,7 +225,30 @@ const STYLES = `
   .sec-head .sec-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: 16px; unicode-bidi: plaintext; text-align: left; }
   .section.child .sec-name { font-size: 14.5px; font-weight: 600; }
   .sec-head .n { color: var(--muted); font-size: 13px; font-weight: 400; flex: none; }
-  .section.collapsed .sec-head { margin-bottom: 0; }
+  .section.collapsed .sec-head-row { margin-bottom: 0; }
+  .sub-head { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding-bottom: 5px; border-bottom: 1px solid color-mix(in srgb, var(--c, var(--accent)) 45%, var(--line)); }
+  .sub-title { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; border: 0; padding: 4px 2px; border-radius: 6px; background: none; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+  .sub-title:hover { background: color-mix(in srgb, var(--c, var(--accent)) 8%, transparent); }
+  .sub-title .dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--c, var(--muted)); }
+  .sub-title .sec-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14.5px; unicode-bidi: plaintext; text-align: left; }
+  .sub-title .n { color: var(--muted); font-size: 12.5px; flex: none; }
+  .gs { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .gs-row { display: inline-flex; gap: 2px; }
+  .gs-b, .gs-t { border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 600; min-width: 26px; height: 24px; padding: 0 5px; border-radius: 6px; opacity: 0; transition: opacity .12s; }
+  .gs-b:hover, .gs-t:hover { color: var(--text); background: color-mix(in srgb, var(--c, var(--accent)) 16%, transparent); }
+  .gs-b:focus-visible, .gs-t:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; opacity: 1; }
+  .gs-b.inh { border-color: var(--line); color: var(--text); }
+  .gs-b.on { background: var(--c, var(--accent)); border-color: var(--c, var(--accent)); color: var(--on-accent, #fff); }
+  .sec-head-row:hover .gs-b, .sub-head:hover .gs-b, .ptitle:hover .gs-b, .gs:focus-within .gs-b, .gs.set .gs-b.on { opacity: 1; }
+  .gs-t { display: none; }
+  @media (hover: none) {
+    .gs-t { display: inline-block; opacity: 1; border-color: var(--line); }
+    .gs.set .gs-t { background: var(--c, var(--accent)); border-color: var(--c, var(--accent)); color: var(--on-accent, #fff); }
+    .gs-row { display: none; }
+    .gs.open .gs-row { display: inline-flex; }
+    .gs.open .gs-t { display: none; }
+    .gs-b { opacity: 1; height: 30px; min-width: 32px; }
+  }
   .empty { text-align: center; color: var(--muted); padding: 70px 20px; }
   .empty b { display: block; color: var(--text); font-size: 18px; margin-bottom: 6px; }
   .empty p { margin: 0; font-size: 14px; }
@@ -240,23 +281,24 @@ const STYLES = `
   .page[data-compact="true"] .grid { gap: 10px; }
   .page[data-compact="true"] .body { padding: 7px 10px 9px; }
   .page[data-compact="true"] .list .body { padding-block: 5px; }
-  .page[data-compact="true"] .section:not(.collapsed) .sec-head { margin-bottom: 8px; }
+  .page[data-compact="true"] .section:not(.collapsed) .sec-head-row { margin-bottom: 8px; }
+  .page[data-compact="true"] .gsubs { gap: 1px; }
   /* Extra small: the original TileMark slim list, and its dense grid of icon + title tiles. */
-  .page[data-size="xs"] :is(.list, .grid) .card { flex-direction: row; align-items: center; gap: 9px; border-radius: 9px; min-height: 42px; padding: 0 6px 0 10px; box-shadow: none; }
-  .page[data-size="xs"] :is(.list, .grid) .card:hover { transform: none; }
-  .page[data-size="xs"] :is(.list, .grid) .thumb { flex: 0 0 22px; width: 22px; height: 22px; aspect-ratio: auto; border: 0; border-radius: 6px; }
-  .page[data-size="xs"] :is(.list, .grid) .thumb.icon img { width: 22px; height: 22px; border-radius: 5px; }
-  .page[data-size="xs"] :is(.list, .grid) .thumb.image img { border-radius: 5px; }
-  .page[data-size="xs"] :is(.list, .grid) .thumb .letter { font-size: 12px; }
-  .page[data-size="xs"] :is(.list, .grid) .body { flex: 1; min-width: 0; padding: 0; display: flex; flex-direction: row; align-items: center; gap: 12px; }
-  .page[data-size="xs"] :is(.list, .grid) .title { flex: 1; min-width: 0; -webkit-line-clamp: 1; font-size: 13.5px; font-weight: 550; }
-  .page[data-size="xs"] :is(.list, .grid) .note,
-  .page[data-size="xs"] :is(.list, .grid) .desc { display: none; }
-  .page[data-size="xs"] :is(.list, .grid) .meta { margin: 0; flex: 0 1 auto; max-width: 48%; justify-content: flex-end; }
-  .page[data-size="xs"] :is(.list, .grid) .meta .tag { margin-inline-start: 6px; max-width: none; }
-  .page[data-layout="sections"][data-size="xs"] .grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 6px; }
-  .page[data-compact="true"][data-size="xs"] .list { gap: 3px; }
-  .page[data-compact="true"][data-size="xs"] .grid { gap: 3px; }
+  :is(.list, .grid)[data-size="xs"] .card { flex-direction: row; align-items: center; gap: 9px; border-radius: 9px; min-height: 42px; padding: 0 6px 0 10px; box-shadow: none; }
+  :is(.list, .grid)[data-size="xs"] .card:hover { transform: none; }
+  :is(.list, .grid)[data-size="xs"] .thumb { flex: 0 0 22px; width: 22px; height: 22px; aspect-ratio: auto; border: 0; border-radius: 6px; }
+  :is(.list, .grid)[data-size="xs"] .thumb.icon img { width: 22px; height: 22px; border-radius: 5px; }
+  :is(.list, .grid)[data-size="xs"] .thumb.image img { border-radius: 5px; }
+  :is(.list, .grid)[data-size="xs"] .thumb .letter { font-size: 12px; }
+  :is(.list, .grid)[data-size="xs"] .body { flex: 1; min-width: 0; padding: 0; display: flex; flex-direction: row; align-items: center; gap: 12px; }
+  :is(.list, .grid)[data-size="xs"] .title { flex: 1; min-width: 0; -webkit-line-clamp: 1; font-size: 13.5px; font-weight: 550; }
+  :is(.list, .grid)[data-size="xs"] .note,
+  :is(.list, .grid)[data-size="xs"] .desc { display: none; }
+  :is(.list, .grid)[data-size="xs"] .meta { margin: 0; flex: 0 1 auto; max-width: 48%; justify-content: flex-end; }
+  :is(.list, .grid)[data-size="xs"] .meta .tag { margin-inline-start: 6px; max-width: none; }
+  .page[data-layout="sections"] .grid[data-size="xs"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 6px; }
+  .page[data-compact="true"] .list[data-size="xs"] { gap: 3px; }
+  .page[data-compact="true"] .grid[data-size="xs"] { gap: 3px; }
   @media (max-width: 760px) {
     .top { padding: 10px 12px 8px; }
     .bar { gap: 6px; row-gap: 8px; }
@@ -271,6 +313,7 @@ const STYLES = `
     .panel-layout { display: block; }
     .side { position: static; max-height: none; overflow-x: auto; flex-direction: row; gap: 6px; padding: 0 0 10px; scrollbar-width: thin; }
     .side hr { display: none; }
+    .gwrap { flex: 0 0 auto; width: auto; }
     .gitem { flex: 0 0 auto; width: auto; padding: 7px 10px; }
     .gitem.child { margin-inline-start: 0; width: auto; padding-inline-start: 10px; border-inline-start: 0; border-radius: 9px; }
     .gitem.on { box-shadow: none; }
@@ -325,7 +368,7 @@ const SETTINGS_HTML = `
   </div>
   <label class="check-row"><input type="checkbox" id="compactToggle"> Compact spacing</label>
   <label class="check-row"><input type="checkbox" id="wideToggle"> Full width</label>
-  <p class="settings-note">Auto follows Home Assistant's light and dark mode. Appearance preferences are saved in this browser only; they do not change your TileMark server or the original TileMark page.</p>
+  <p class="settings-note">Auto follows Home Assistant's light and dark mode. Appearance preferences are saved in this browser only; they do not change your TileMark server or the original TileMark page. A group can also have its own tile size: use XS, S, M or L in its header. Click the lit size again to inherit its parent group's size (or the page size for a main group).</p>
 `;
 
 class TileMarkPanel extends HTMLElement {
@@ -373,9 +416,9 @@ class TileMarkPanel extends HTMLElement {
             <div class="panel-layout" id="panelLayout">
               <nav class="side" id="side" aria-label="Groups and collections"></nav>
               <div class="panel-main">
-                <div class="ptitle" id="ptitle"><i id="ptitleDot"></i><span class="pn" id="ptitleName"></span><small id="ptitleCount"></small></div>
+                <div class="ptitle" id="ptitle"><i id="ptitleDot"></i><span class="pn" id="ptitleName"></span><small id="ptitleCount"></small><span class="size-slot" id="ptitleSize" hidden></span></div>
                 <div class="summary" id="panelSummary" aria-live="polite"></div>
-                <div class="list" id="listGrid"></div>
+                <div class="group-board" id="listGrid"></div>
               </div>
             </div>
             <div class="sections-view" id="sectionsView" hidden>
@@ -413,6 +456,7 @@ class TileMarkPanel extends HTMLElement {
     this._ptitleDot = this.shadowRoot.getElementById("ptitleDot");
     this._ptitleName = this.shadowRoot.getElementById("ptitleName");
     this._ptitleCount = this.shadowRoot.getElementById("ptitleCount");
+    this._ptitleSize = this.shadowRoot.getElementById("ptitleSize");
     this._panelSummary = this.shadowRoot.getElementById("panelSummary");
     this._listGrid = this.shadowRoot.getElementById("listGrid");
     this._sectionsView = this.shadowRoot.getElementById("sectionsView");
@@ -442,6 +486,8 @@ class TileMarkPanel extends HTMLElement {
     this._limit = PAGE_SIZE;
     this._groupsById = new Map();
     this._groupOrder = [];
+    this._groupSizes = {};
+    this._openSubs = new Set();
     this._searchText = new Map();
     this._collapsedGroups = new Set();
     this._prefs = this._loadPreferences();
@@ -490,11 +536,18 @@ class TileMarkPanel extends HTMLElement {
       this._renderLibrary();
     });
     this._side.addEventListener("click", (event) => {
+      const twist = event.target.closest ? event.target.closest("button[data-subfold]") : null;
+      if (twist) {
+        const key = twist.dataset.subfold;
+        if (this._openSubs.has(key)) this._openSubs.delete(key);
+        else this._openSubs.add(key);
+        this._saveGroupState();
+        this._renderLibrary();
+        return;
+      }
       const button = event.target.closest ? event.target.closest("button[data-view]") : null;
       if (!button) return;
-      this._groupFilter = button.dataset.view;
-      this._limit = PAGE_SIZE;
-      this._renderLibrary();
+      this._selectView(button.dataset.view);
     });
     this._sectionsList.addEventListener("click", (event) => {
       const button = event.target.closest ? event.target.closest("button[data-section]") : null;
@@ -502,6 +555,7 @@ class TileMarkPanel extends HTMLElement {
       const key = button.dataset.section;
       if (this._collapsedGroups.has(key)) this._collapsedGroups.delete(key);
       else this._collapsedGroups.add(key);
+      this._saveGroupState();
       this._renderLibrary();
     });
     this._settingsBtn.addEventListener("click", () => this._openSettings());
@@ -567,7 +621,7 @@ class TileMarkPanel extends HTMLElement {
       this._query = "";
       this._groupFilter = "all";
       this._limit = PAGE_SIZE;
-      this._collapsedGroups.clear();
+      this._loadGroupState();
       this._stopAutoUpdate();
       this._clearCooldownTimer();
       this._refreshCooldownUntil = 0;
@@ -655,6 +709,130 @@ class TileMarkPanel extends HTMLElement {
     } catch (_) {
       // The page still works for this view even when storage is unavailable.
     }
+  }
+
+  _groupStateKey() {
+    return this._entryId ? GROUP_STATE_PREFIX + encodeURIComponent(this._entryId) : null;
+  }
+
+  _loadGroupState() {
+    this._groupSizes = {};
+    this._openSubs = new Set();
+    this._collapsedGroups = new Set();
+    const storageKey = this._groupStateKey();
+    if (!storageKey) return;
+    try {
+      const raw = JSON.parse(window.localStorage.getItem(storageKey) || "null");
+      if (!raw || typeof raw !== "object") return;
+      if (raw.sizes && typeof raw.sizes === "object" && !Array.isArray(raw.sizes)) {
+        for (const [key, value] of Object.entries(raw.sizes)) {
+          if (/^(?:\d+|ungrouped)$/.test(key) && PREF_VALUES.size.includes(value)) this._groupSizes[key] = value;
+        }
+      }
+      if (Array.isArray(raw.openSubs)) {
+        for (const value of raw.openSubs) {
+          if (typeof value === "string" || typeof value === "number") this._openSubs.add(String(value));
+        }
+      }
+      if (Array.isArray(raw.collapsedSections)) {
+        for (const value of raw.collapsedSections) {
+          if (typeof value === "string") this._collapsedGroups.add(value);
+        }
+      }
+    } catch (_) {
+      // Browser storage can be unavailable or contain older malformed state.
+    }
+  }
+
+  _saveGroupState() {
+    const storageKey = this._groupStateKey();
+    if (!storageKey) return;
+    try {
+      const state = {
+        sizes: this._groupSizes,
+        openSubs: [...this._openSubs],
+        collapsedSections: [...this._collapsedGroups],
+      };
+      if (Object.keys(state.sizes).length || state.openSubs.length || state.collapsedSections.length) {
+        window.localStorage.setItem(storageKey, JSON.stringify(state));
+      } else {
+        window.localStorage.removeItem(storageKey);
+      }
+    } catch (_) {
+      // The current view still works even when storage is blocked.
+    }
+  }
+
+  _sizeForGroup(key) {
+    if (key == null) return this._prefs.size;
+    const k = String(key);
+    const own = this._groupSizes[k];
+    if (PREF_VALUES.size.includes(own)) return own;
+    const group = this._groupsById.get(Number(k));
+    if (group && group.parent_id != null) {
+      const inherited = this._groupSizes[String(group.parent_id)];
+      if (PREF_VALUES.size.includes(inherited)) return inherited;
+    }
+    return this._prefs.size;
+  }
+
+  _setGroupSize(key, size) {
+    const k = String(key);
+    if (PREF_VALUES.size.includes(size)) this._groupSizes[k] = size;
+    else delete this._groupSizes[k];
+    const known = new Set(["ungrouped", ...[...this._groupsById.keys()].map(String)]);
+    for (const existing of Object.keys(this._groupSizes)) {
+      if (!known.has(existing)) delete this._groupSizes[existing];
+    }
+    this._saveGroupState();
+    this._renderLibrary();
+  }
+
+  _sizePicker(key) {
+    const k = String(key);
+    const own = PREF_VALUES.size.includes(this._groupSizes[k]) ? this._groupSizes[k] : "";
+    const now = this._sizeForGroup(k);
+    const wrap = document.createElement("span");
+    wrap.className = "gs" + (own ? " set" : "");
+    wrap.dataset.groupSizePicker = k;
+    const row = document.createElement("span");
+    row.className = "gs-row";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Tile size for this group");
+    for (const size of PREF_VALUES.size) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "gs-b" + (size === now ? (own ? " on" : " inh") : "");
+      button.textContent = SIZE_SHORT[size];
+      button.dataset.groupSizeKey = k;
+      button.dataset.groupSizeValue = size;
+      button.setAttribute("aria-pressed", String(own === size));
+      button.title = own === size
+        ? (this._groupsById.get(Number(k))?.parent_id != null ? "Use the parent group's tile size" : "Use the default tile size")
+        : `${SIZE_NAMES[size]} tiles`;
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this._setGroupSize(k, own === size ? "" : size);
+      });
+      row.append(button);
+    }
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "gs-t";
+    toggle.textContent = SIZE_SHORT[now];
+    toggle.dataset.groupSizeKey = k;
+    toggle.dataset.groupSizeToggle = "true";
+    toggle.setAttribute("aria-label", "Tile size for this group");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const open = wrap.classList.toggle("open");
+      toggle.setAttribute("aria-expanded", String(open));
+    });
+    wrap.append(row, toggle);
+    return wrap;
   }
 
   _applyPreferences() {
@@ -992,6 +1170,14 @@ class TileMarkPanel extends HTMLElement {
     if (active.dataset.linkId) return { linkId: active.dataset.linkId };
     if (active.dataset.view) return { view: active.dataset.view };
     if (active.dataset.section) return { section: active.dataset.section };
+    if (active.dataset.groupSizeKey) {
+      return {
+        groupSizeKey: active.dataset.groupSizeKey,
+        groupSizeValue: active.dataset.groupSizeValue || "",
+        groupSizeToggle: active.dataset.groupSizeToggle === "true",
+      };
+    }
+    if (active.dataset.subfold) return { subfold: active.dataset.subfold };
     return null;
   }
 
@@ -1009,6 +1195,17 @@ class TileMarkPanel extends HTMLElement {
     } else if (token.section) {
       target = [...this.shadowRoot.querySelectorAll("#sectionsList .sec-head[data-section]")]
         .find((element) => element.dataset.section === token.section) || null;
+    } else if (token.groupSizeKey) {
+      target = [...this.shadowRoot.querySelectorAll("button[data-group-size-key]")]
+        .find((element) => {
+          if (element.dataset.groupSizeKey !== token.groupSizeKey) return false;
+          return token.groupSizeToggle
+            ? element.dataset.groupSizeToggle === "true"
+            : element.dataset.groupSizeValue === token.groupSizeValue;
+        }) || null;
+    } else if (token.subfold) {
+      target = [...this.shadowRoot.querySelectorAll("#side button[data-subfold]")]
+        .find((element) => element.dataset.subfold === token.subfold) || null;
     }
     if (!target || typeof target.focus !== "function") return;
     try {
@@ -1141,10 +1338,24 @@ class TileMarkPanel extends HTMLElement {
     return this._sortLinks(this._viewLinks(view).filter((link) => this._matchesQuery(link)));
   }
 
+  _selectView(view) {
+    this._groupFilter = view;
+    this._limit = PAGE_SIZE;
+    const group = this._groupsById.get(Number(view));
+    if (group) {
+      if (group.parent_id != null) this._openSubs.add(String(group.parent_id));
+      if (this._groupOrder.some((item) => item.parent_id === group.id)) {
+        this._openSubs.add(String(group.id));
+      }
+    }
+    this._saveGroupState();
+    this._renderLibrary();
+  }
+
   _renderSidebar() {
     const side = this._side;
     side.replaceChildren();
-    const addView = (view, label, color, isChild = false) => {
+    const makeView = (view, label, color, isChild = false) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "gitem" + (isChild ? " child" : "");
@@ -1163,13 +1374,47 @@ class TileMarkPanel extends HTMLElement {
       count.className = "n";
       count.textContent = String(this._viewLinks(view).length);
       button.append(dot, name, count);
-      side.append(button);
+      return button;
+    };
+    const addView = (view, label, color, isChild = false) => {
+      side.append(makeView(view, label, color, isChild));
     };
 
-    for (const group of this._groupOrder) {
-      // Subgroups sit under their parent's coloured rail, as in TileMark's
-      // original side panel, so their own short name is enough there.
-      addView(String(group.id), group.parent_id ? group.name : (group._path || "Group"), this._groupColor(group), Boolean(group.parent_id));
+    const roots = this._groupOrder.filter(
+      (group) => !group.parent_id || !this._groupsById.has(group.parent_id)
+    );
+    for (const root of roots) {
+      const children = this._groupOrder.filter((group) => group.parent_id === root.id);
+      if (!children.length) {
+        addView(String(root.id), root._path || "Group", this._groupColor(root));
+        continue;
+      }
+      const key = String(root.id);
+      const open = this._openSubs.has(key);
+      const wrap = document.createElement("div");
+      wrap.className = "gwrap";
+      wrap.style.setProperty("--c", this._groupColor(root));
+      const parentButton = makeView(key, root._path || "Group", this._groupColor(root));
+      parentButton.classList.add("has-subs");
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "tw";
+      toggle.dataset.subfold = key;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.title = open ? `Hide subgroups: ${root.name}` : `Show subgroups: ${root.name}`;
+      toggle.setAttribute("aria-label", toggle.title);
+      toggle.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+      const box = document.createElement("div");
+      box.className = "gsubs";
+      box.id = `subgroups-${key}`;
+      box.dataset.subgroups = key;
+      toggle.setAttribute("aria-controls", box.id);
+      box.hidden = !open;
+      for (const child of children) {
+        box.append(makeView(String(child.id), child.name, this._groupColor(child), true));
+      }
+      wrap.append(parentButton, toggle, box);
+      side.append(wrap);
     }
     if (this._data.links.some((link) => link.group_id == null)) {
       addView("ungrouped", "Ungrouped", "var(--muted)");
@@ -1245,6 +1490,41 @@ class TileMarkPanel extends HTMLElement {
     if (remaining > 0) this._moreBtn.textContent = `Show ${Math.min(PAGE_SIZE, remaining)} more`;
   }
 
+  _cardList(links, sizeKey, groupKey = null) {
+    const list = document.createElement("div");
+    list.className = "list";
+    list.dataset.size = this._sizeForGroup(sizeKey);
+    if (groupKey != null) list.dataset.groupList = groupKey;
+    for (const link of links) list.append(this._card(link));
+    return list;
+  }
+
+  _subgroupBlock(child, links) {
+    const block = document.createElement("div");
+    block.className = "group-block";
+    block.dataset.groupBlock = String(child.id);
+    const head = document.createElement("div");
+    head.className = "sub-head";
+    head.style.setProperty("--c", this._groupColor(child));
+    const title = document.createElement("button");
+    title.type = "button";
+    title.className = "sub-title";
+    title.dataset.view = String(child.id);
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    const name = document.createElement("span");
+    name.className = "sec-name";
+    name.textContent = child.name;
+    const count = document.createElement("span");
+    count.className = "n";
+    count.textContent = String(links.length);
+    title.append(dot, name, count);
+    title.addEventListener("click", () => this._selectView(String(child.id)));
+    head.append(title, this._sizePicker(String(child.id)));
+    block.append(head, this._cardList(links, String(child.id), String(child.id)));
+    return block;
+  }
+
   _renderPanel() {
     this._renderSidebar();
     const info = this._viewInfo(this._groupFilter);
@@ -1256,15 +1536,53 @@ class TileMarkPanel extends HTMLElement {
 
     const updated = this._data.updated_at ? `Updated ${this._formatUpdated(this._data.updated_at)}` : "";
     const query = this._query.trim();
+    const currentGroup = this._groupsById.get(Number(this._groupFilter)) || null;
+    const sizeKey = query
+      ? null
+      : currentGroup
+        ? String(currentGroup.id)
+        : this._groupFilter === "ungrouped"
+          ? "ungrouped"
+          : null;
+    this._ptitleSize.replaceChildren();
+    this._ptitleSize.hidden = sizeKey == null;
+    if (sizeKey != null) this._ptitleSize.append(this._sizePicker(sizeKey));
+
     let summaryText = updated;
     if (query) summaryText = `${total} result${total === 1 ? "" : "s"} for “${query}”${updated ? ` · ${updated}` : ""}`;
     this._setSummary(this._panelSummary, summaryText);
 
-    const shown = this._filteredLinks().slice(0, this._limit);
     this._listGrid.replaceChildren();
-    const fragment = document.createDocumentFragment();
-    for (const link of shown) fragment.append(this._card(link));
-    this._listGrid.append(fragment);
+    let shown = 0;
+    if (currentGroup && !query) {
+      const own = this._sortLinks(
+        this._data.links.filter(
+          (link) => link.group_id === currentGroup.id && this._matchesQuery(link)
+        )
+      );
+      const blocks = own.length ? [{ key: String(currentGroup.id), links: own }] : [];
+      for (const child of this._groupOrder.filter((group) => group.parent_id === currentGroup.id)) {
+        const links = this._sortLinks(
+          this._data.links.filter(
+            (link) => link.group_id === child.id && this._matchesQuery(link)
+          )
+        );
+        if (links.length) blocks.push({ child, links });
+      }
+      let remaining = this._limit;
+      for (const block of blocks) {
+        if (remaining <= 0) break;
+        const slice = block.links.slice(0, remaining);
+        remaining -= slice.length;
+        shown += slice.length;
+        if (block.child) this._listGrid.append(this._subgroupBlock(block.child, slice));
+        else this._listGrid.append(this._cardList(slice, block.key, block.key));
+      }
+    } else {
+      const links = this._filteredLinks().slice(0, this._limit);
+      shown = links.length;
+      this._listGrid.append(this._cardList(links, sizeKey));
+    }
     this._listGrid.hidden = total === 0;
     this._observeImages(this._listGrid);
 
@@ -1278,7 +1596,7 @@ class TileMarkPanel extends HTMLElement {
     } else {
       this._renderEmpty(total, "", "");
     }
-    this._renderMore(total - shown.length);
+    this._renderMore(total - shown);
   }
 
   _sectionSections() {
@@ -1294,7 +1612,7 @@ class TileMarkPanel extends HTMLElement {
       for (const child of this._groupOrder.filter((group) => group.parent_id === root.id)) {
         const links = ownLinks(child.id);
         if (links.length) {
-          children.push({ key: `g${child.id}`, group: child, links, count: links.length, child: true, parentKey: rootKey });
+          children.push({ key: `g${child.id}`, group: child, links, count: links.length, child: true, parentKey: rootKey, sizeKey: String(child.id) });
         }
       }
       // A parent with links only in subgroups still gets its header and rail,
@@ -1306,13 +1624,14 @@ class TileMarkPanel extends HTMLElement {
           links: rootLinks,
           count: rootLinks.length + children.reduce((sum, section) => sum + section.links.length, 0),
           child: false,
+          sizeKey: String(root.id),
         });
         sections.push(...children);
       }
     }
     const ungrouped = this._sortLinks(this._data.links.filter((link) => link.group_id == null && this._matchesQuery(link)));
     if (ungrouped.length) {
-      sections.push({ key: "ungrouped", group: { name: "Ungrouped", _path: "Ungrouped" }, links: ungrouped, count: ungrouped.length, child: false, color: "var(--muted)" });
+      sections.push({ key: "ungrouped", group: { name: "Ungrouped", _path: "Ungrouped" }, links: ungrouped, count: ungrouped.length, child: false, color: "var(--muted)", sizeKey: "ungrouped" });
     }
     return sections;
   }
@@ -1344,8 +1663,11 @@ class TileMarkPanel extends HTMLElement {
       const color = section.color || this._groupColor(section.group);
       const element = document.createElement("section");
       element.className = "section" + (section.child ? " child" : "");
+      element.dataset.sectionKey = section.key;
       if (!open) element.classList.add("collapsed");
       element.style.setProperty("--c", color);
+      const headRow = document.createElement("div");
+      headRow.className = "sec-head-row";
       const header = document.createElement("button");
       header.type = "button";
       header.className = "sec-head";
@@ -1364,7 +1686,8 @@ class TileMarkPanel extends HTMLElement {
       count.className = "n";
       count.textContent = String(section.count ?? section.links.length);
       header.append(chevron, dot, name, count);
-      element.append(header);
+      headRow.append(header, this._sizePicker(section.sizeKey));
+      element.append(headRow);
       if (open) {
         const slice = section.links.slice(0, remaining);
         remaining -= slice.length;
@@ -1372,6 +1695,8 @@ class TileMarkPanel extends HTMLElement {
         if (slice.length) {
           const grid = document.createElement("div");
           grid.className = "grid";
+          grid.dataset.size = this._sizeForGroup(section.sizeKey);
+          grid.dataset.groupGrid = section.sizeKey;
           for (const link of slice) grid.append(this._card(link));
           element.append(grid);
         }

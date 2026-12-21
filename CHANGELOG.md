@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.6
+
+Brings two more original TileMark page behaviors to the sidebar.
+
+### New
+
+- **Folding subfolders in the Side panel layout.** A parent group with subgroups gets a chevron. Subgroups start folded; opening a parent shows them, and the opened state is remembered per config entry in this browser. Selecting a subgroup keeps its parent branch open. Folded sections in the Sections layout are remembered too.
+- **A tile size for each group.** Group headers (and subgroup headings in the Side panel) now have XS, S, M and L size controls. A subgroup without its own size inherits its parent group's size; a main group without one uses the page-wide tile size. Click the active size again to remove the group-specific size. Choices are remembered separately per config entry in this browser and are not sent to the TileMark server.
+
+### Development
+
+- Sidebar tests cover folding a subfolder, selecting groups, per-group size inheritance, clearing an override, Sections grids and persistence across a fresh page. The Settings note and README explain where the new controls are and that these preferences stay browser-local.
+
 ## 0.4.5
 
 Fixes two Configure edge cases from the 0.4.4 title handling.

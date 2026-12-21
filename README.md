@@ -17,7 +17,8 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 - Adds one sidebar page per configured TileMark account, named **TileMark** by default. You can rename it under **Configure** (for example **TileMark Apps**).
 - Follows TileMark's original look: the same **Classic** and **Workshop** colour styles, **Auto/Light/Dark** modes, **Side panel** and **Sections** layouts, and **Extra small / Small / Medium / Large** tile sizes.
 - Shows that account's own groups, subgroups, links, titles, notes, descriptions, pinned state, broken-link label and pictures.
-- Has TileMark's side-panel group list with counts, subgroups, **Broken links**, **Favourites** and **All links** views.
+- Has TileMark's side-panel group list with counts, foldable subgroups, **Broken links**, **Favourites** and **All links** views.
+- Lets every group have its own **XS / S / M / L** tile size; a subgroup inherits its parent's size until it gets one of its own.
 - Searches across titles, addresses, notes, descriptions and group names; filters by group.
 - Defaults to the original TileMark setup — Classic style, Auto mode following Home Assistant, Side panel layout and Medium tiles — rather than the large tile grid from earlier releases.
 - Loads pictures through the Home Assistant backend, so the sync key never reaches the browser.
@@ -207,12 +208,16 @@ Open the **settings gear** in the page header to choose the same options as Tile
 | --- | --- |
 | **Style** | **Classic** — cool blue/grey, the original default. **Workshop** — cream and warm charcoal, orange buttons, teal selection |
 | **Mode** | **Auto** (follows Home Assistant's light/dark mode), **Light**, or **Dark** |
-| **Layout** | **Side panel** — the original default, with groups on the left and slim link rows with thumbnails. **Sections** — groups as collapsible sections with picture-card grids |
-| **Tile size** | **XS** — TileMark's slim list rows or dense icon tiles. **S / M / L** — progressively larger picture cards. The default is **M** |
+| **Layout** | **Side panel** — the original default, with foldable subgroups on the left, slim link rows and subgroup blocks. **Sections** — groups as collapsible sections with picture-card grids |
+| **Tile size** | **XS** — TileMark's slim list rows or dense icon tiles. **S / M / L** — progressively larger picture cards. The default is **M**. This is the fallback for groups without their own size |
 | **Compact spacing** | Less space around cards and rows without shrinking the text |
 | **Full width** | Use the whole Home Assistant width instead of the centred 1500 px page |
 
 These preferences are stored in the browser under `tilemark.viewerPrefs.v1`; they apply to this Home Assistant page only and do not change the original TileMark server. On a fresh browser they start at TileMark's own defaults: Classic, Auto mode, Side panel, Medium tiles, not compact, not full width. Auto uses Home Assistant's resolved appearance, so it follows the profile setting in the Companion app too; the browser's `prefers-color-scheme` is not used. They do not use the Home Assistant theme colours because the goal is to look like TileMark itself.
+
+**Subfolders and group sizes** follow the original TileMark behavior. In **Side panel**, a parent group with subgroups has a chevron; subgroups start folded and the chevron remembers which parents are open. Opening the parent group shows its subgroups, and selecting a subgroup keeps its parent branch open. In **Sections**, a group's folded state is remembered too.
+
+Each group header has **XS, S, M and L** buttons. Use them to give that group its own tile size; click the lit size again to go back to inheriting the parent group's size (or the page's tile size for a main group). Hover or focus a header on a computer to reveal the choices; touch screens use the current-size button to open them. Group sizes and folded states are viewer preferences saved in this browser under `tilemark.groupState.v1.<entry-id>`, separately for each config entry. They are not sent to the TileMark server and do not sync between devices.
 
 ## Limitations and notes
 
