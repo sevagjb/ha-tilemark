@@ -45,6 +45,10 @@ A full interactive TileMark page embedded in Home Assistant would be a different
 
 ## Install
 
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=sevagjb&repository=ha-tilemark&category=integration)
+
+Click the button to open **TileMark** in your Home Assistant Marketplace. If the Marketplace does not know this repository yet, Home Assistant offers to add it as a custom repository first. This is the integration link for `ha-tilemark`; the add-on repository button in the [TileMark project](https://github.com/sevagjb/TileMark) is for the separate TileMark server app.
+
 ### Marketplace / HACS (recommended)
 
 1. Open **Settings → Marketplace** on Home Assistant 2026.11 or newer (on 2026.10 or older, open **HACS**).
