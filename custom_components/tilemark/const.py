@@ -73,7 +73,7 @@ MAX_PICTURE_BYTES = 20 * 1024 * 1024
 MAX_GROUPS = 5_000
 MAX_LINKS = 50_000
 
-USER_AGENT = "HomeAssistant-TileMark/0.4.4"
+USER_AGENT = "HomeAssistant-TileMark/0.4.5"
 
 
 def panel_url_path(entry_id: str) -> str:
