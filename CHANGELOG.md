@@ -7,6 +7,7 @@ Home Assistant now tells you when a sync key can't read the sensors of the serve
 ### Better
 
 - **A clear message instead of missing sensors.** When you add TileMark, use **Reconfigure** or replace a key, and the server has sensors that this key can't read, the last screen says so and how to make the right key. The key still works for your links, as before.
+- **A proxy that blocks the sensors is no longer mistaken for a wrong key.** When something in front of TileMark refuses the request, the Home Assistant log says so, and the diagnostics show `blocked`.
 - The README has a list of what to check when the sensors don't show up.
 
 ## 0.5.0
