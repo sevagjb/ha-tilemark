@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.2
+
+The names Home Assistant uses now. The integration itself works exactly as before.
+
+### Better
+
+- **Marketplace instead of HACS.** Since Home Assistant 2026.11, HACS is built in and called the **Marketplace** (**Settings → Marketplace**). The README and the text under each release now only say Marketplace.
+- **"App" instead of "add-on".** Home Assistant calls add-ons *apps* since 2026.2, so the README now speaks of the TileMark app.
+- The file `hacs.json` keeps its name, because the Marketplace still reads it.
+
 ## 0.5.1
 
 Home Assistant now tells you when a sync key can't read the sensors of the server.

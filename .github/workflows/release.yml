@@ -108,9 +108,9 @@ jobs:
 
           ## Updating in Home Assistant
 
-          Install this release from **Settings → Updates** (or the repository page in the Marketplace/HACS), then restart Home Assistant. If the update is not offered immediately, use the repository's **Update information** action or restart Home Assistant to refresh it.
+          Install this release from **Settings → Updates** (or the repository page in the Marketplace), then restart Home Assistant. If the update is not offered immediately, use the repository's **Update information** action or restart Home Assistant to refresh it.
 
-          Downloading the integration from GitHub alone does not update Home Assistant; the Marketplace/HACS update entity handles installation."
+          Downloading the integration from GitHub alone does not update Home Assistant; the Marketplace update entity handles installation."
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
