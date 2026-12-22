@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to TileMark",
-        "description": "Enter the address of an existing TileMark 2.17+ server and a sync key for your account. Create the key on the server under Your account → Sync with another TileMark. The page in Home Assistant is read-only.",
+        "description": "Enter the address of an existing TileMark 2.17+ server and a sync key for your account. Create the key on the server under Your account → Sync with another TileMark. The page in Home Assistant is read-only.\n\nTo also get the sensors of the server (TileMark 2.19+), such as backups, cloud storage and followers, an admin ticks \"For the Home Assistant integration, with the sensors of this server\" before creating the key.",
         "data": {
           "base_url": "TileMark server address",
           "sync_key": "Sync key",
@@ -11,20 +11,20 @@
         },
         "data_description": {
           "base_url": "Enter the full server address, including a path prefix if a reverse proxy uses one.",
-          "sync_key": "Starts with tmsync_. It can read this account's own links, groups, notes and pictures, but cannot change anything.",
+          "sync_key": "Starts with tmsync_. It can read this account's own links, groups, notes and pictures, but cannot change anything. A key made for the Home Assistant integration also reads the sensors of the server, which every Home Assistant user can see.",
           "allow_all_users": "Off by default: only the Home Assistant user who adds this integration can load the page, and the Links and Broken links entity counts are not created. On: every Home Assistant user can load the page and see those count entities."
         }
       },
       "reauth_confirm": {
         "title": "Replace the TileMark sync key",
-        "description": "The sync key for {server} was rejected or removed. Create a new sync key for the same TileMark account and enter it here.",
+        "description": "The sync key for {server} was rejected or removed. Create a new sync key for the same TileMark account and enter it here. Do you use the sensors of the server? Then tick \"For the Home Assistant integration, with the sensors of this server\" again when you create it.",
         "data": {
           "sync_key": "New sync key"
         }
       },
       "reconfigure": {
         "title": "Reconfigure TileMark",
-        "description": "Enter the address and a sync key again. You can move the page to another TileMark server or account, or change who may view it.",
+        "description": "Enter the address and a sync key again. You can move the page to another TileMark server or account, or change who may view it.\n\nTo add the sensors of the server (TileMark 2.19+), enter a key that an admin created with \"For the Home Assistant integration, with the sensors of this server\" ticked. An existing key cannot be changed.",
         "data": {
           "base_url": "TileMark server address",
           "sync_key": "Sync key",
@@ -92,9 +92,48 @@
       },
       "last_sync": {
         "name": "Last sync"
+      },
+      "server_links": {
+        "name": "Server links"
+      },
+      "server_broken_links": {
+        "name": "Server broken links"
+      },
+      "last_link_check": {
+        "name": "Last link check"
+      },
+      "last_backup": {
+        "name": "Last backup"
+      },
+      "cloud_last_upload": {
+        "name": "{cloud} last upload"
+      },
+      "follows": {
+        "name": "Follows"
+      },
+      "main_server_last_sync": {
+        "name": "Main server last sync"
+      }
+    },
+    "event": {
+      "link_check": {
+        "name": "Link check",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "finished": "Finished"
+            }
+          }
+        }
       }
     },
     "binary_sensor": {
+      "backup_encryption": {
+        "name": "Backup encryption"
+      },
+      "main_server": {
+        "name": "Main server"
+      },
       "server_reachable": {
         "name": "Server reachable"
       }

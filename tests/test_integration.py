@@ -132,6 +132,8 @@ class RemoteTileMark:
         self.pictures: dict[str, tuple[bytes, str]] = {
             "10-123-abc.webp": (WEBP, "image/webp"),
         }
+        # None: a server before 2.19. "forbidden": an ordinary sync key.
+        self.status: dict[str, Any] | str | None = None
         self._payload = library_payload()
         self._body, self._etag = self._encode()
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
@@ -148,6 +150,21 @@ class RemoteTileMark:
         with self.lock:
             self._payload = payload
             self._body, self._etag = self._encode()
+
+    @property
+    def library_calls(self) -> list[dict[str, Any]]:
+        """The requests for anything but the server status."""
+        with self.lock:
+            return [
+                call for call in self.calls if not call["path"].endswith("/sync/status")
+            ]
+
+    @property
+    def status_calls(self) -> list[dict[str, Any]]:
+        with self.lock:
+            return [
+                call for call in self.calls if call["path"].endswith("/sync/status")
+            ]
 
     def close(self) -> None:
         self._httpd.shutdown()
@@ -199,9 +216,29 @@ class _Handler(BaseHTTPRequestHandler):
             pictures = dict(remote.pictures)
             body = remote._body
             etag = remote._etag
+            status = remote.status
+
+        if path.endswith("/api/sync/status") and status is None:
+            self._send(401, b'{"error":"Please sign in.","setup":false}')
+            return
 
         if auth != f"Bearer {expected_key}":
             self._send(401, b'{"error":"This sync key is not valid.","sync":1}')
+            return
+
+        if path.endswith("/api/sync/status"):
+            if status == "forbidden":
+                self._send(403, b'{"error":"No status for this key.","sync":1}')
+                return
+            if status == "broken":
+                self._send(500, b"oops")
+                return
+            status_body = json.dumps(status, sort_keys=True).encode()
+            status_etag = '"' + hashlib.sha256(status_body).hexdigest()[:32] + '"'
+            if if_none_match == status_etag:
+                self._send(304, b"", etag=status_etag)
+            else:
+                self._send(200, status_body, etag=status_etag)
             return
 
         if "/api/sync/pictures/" in path:
@@ -397,10 +434,10 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     assert picture.headers["X-Content-Type-Options"] == "nosniff"
 
     # A picture the library does not reference is not a general-purpose proxy.
-    before = len(remote_tilemark.calls)
+    before = len(remote_tilemark.library_calls)
     missing = await client.get(f"/api/tilemark/picture/{entry.entry_id}/secret.webp")
     assert missing.status == 404
-    assert len(remote_tilemark.calls) == before
+    assert len(remote_tilemark.library_calls) == before
 
     # Another signed-in Home Assistant user cannot load the private library.
     read_only_client = await hass_client(hass_read_only_access_token)
@@ -537,14 +574,14 @@ async def test_refresh_uses_etag_and_updates_the_page(
     assert first.status == 200
 
     # No change: conditional GET gets 304 and the old library stays.
-    calls_before = len(remote_tilemark.calls)
+    calls_before = len(remote_tilemark.library_calls)
     cached = await client.post(f"/api/tilemark/refresh/{entry.entry_id}")
     assert cached.status == 200
     cached_data = await cached.json()
     assert len(cached_data["links"]) == 2
-    assert len(remote_tilemark.calls) == calls_before + 1
+    assert len(remote_tilemark.library_calls) == calls_before + 1
     assert (
-        remote_tilemark.calls[-1]["if_none_match"]
+        remote_tilemark.library_calls[-1]["if_none_match"]
         == '"'
         + hashlib.sha256(
             json.dumps(library_payload(), ensure_ascii=False, sort_keys=True).encode()
@@ -555,13 +592,13 @@ async def test_refresh_uses_etag_and_updates_the_page(
     # A second manual refresh immediately afterwards is throttled, and does
     # not reach the remote TileMark server.
     coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
-    calls_after_first = len(remote_tilemark.calls)
+    calls_after_first = len(remote_tilemark.library_calls)
     throttled = await client.post(f"/api/tilemark/refresh/{entry.entry_id}")
     assert throttled.status == 429
     retry_header = throttled.headers["Retry-After"]
     assert int(retry_header) == (await throttled.json())["retry_after"]
     assert 1 <= int(retry_header) <= MANUAL_REFRESH_COOLDOWN_SECONDS
-    assert len(remote_tilemark.calls) == calls_after_first
+    assert len(remote_tilemark.library_calls) == calls_after_first
 
     # Pretend the cooldown elapsed. A changed library now does a full GET.
     coordinator._last_manual_refresh = None
@@ -582,8 +619,8 @@ async def test_refresh_uses_etag_and_updates_the_page(
     updated_data = await updated.json()
     assert len(updated_data["links"]) == 3
     assert updated_data["links"][-1]["title"] == "New link"
-    assert remote_tilemark.calls[-1]["path"].endswith("/api/sync")
-    assert remote_tilemark.calls[-1]["authorization"] == f"Bearer {KEY}"
+    assert remote_tilemark.library_calls[-1]["path"].endswith("/api/sync")
+    assert remote_tilemark.library_calls[-1]["authorization"] == f"Bearer {KEY}"
     await hass.async_block_till_done()
     assert _state_for(hass, entry, "links").state == "3"
 
@@ -610,13 +647,13 @@ async def test_last_sync_advances_on_unchanged_check_but_page_content_time_does_
     assert coordinator.last_success_time == clock[0]
     assert coordinator.last_changed_time == clock[0]
     assert first_snapshot["updated_at"] == clock[0]
-    calls_before = len(remote_tilemark.calls)
+    calls_before = len(remote_tilemark.library_calls)
 
     # The server answers 304: no library change, but a successful new check.
     clock[0] += 60
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert len(remote_tilemark.calls) == calls_before + 1
+    assert len(remote_tilemark.library_calls) == calls_before + 1
     assert coordinator.last_success_time == clock[0]
     assert coordinator.last_changed_time == 1_700_000_000.0
     second = await client.get(f"/api/tilemark/state/{entry.entry_id}")
@@ -654,14 +691,14 @@ async def test_another_home_assistant_admin_cannot_refresh_a_private_entry(
         "Other Admin", group_ids=[GROUP_ID_ADMIN]
     )
     context = Context(user_id=other_admin.id)
-    calls_before = len(remote_tilemark.calls)
+    calls_before = len(remote_tilemark.library_calls)
 
     # The service action is not an authorisation bypass for a non-owner admin.
     with pytest.raises(HomeAssistantError, match="do not have permission"):
         await hass.services.async_call(
             DOMAIN, SERVICE_REFRESH, {}, blocking=True, context=context
         )
-    assert len(remote_tilemark.calls) == calls_before
+    assert len(remote_tilemark.library_calls) == calls_before
 
     # The Refresh button applies the same check even though HA's admin group
     # technically lets another admin control the button entity.
@@ -673,11 +710,11 @@ async def test_another_home_assistant_admin_cannot_refresh_a_private_entry(
             blocking=True,
             context=context,
         )
-    assert len(remote_tilemark.calls) == calls_before
+    assert len(remote_tilemark.library_calls) == calls_before
 
     # Owner and automation/internal calls still work.
     await hass.services.async_call(DOMAIN, SERVICE_REFRESH, {}, blocking=True)
-    assert len(remote_tilemark.calls) == calls_before + 1
+    assert len(remote_tilemark.library_calls) == calls_before + 1
 
 
 async def test_coordinator_polls_without_entities(
@@ -753,14 +790,14 @@ async def test_refresh_action_button_rate_limit_and_reachability_sensor(
     assert entry_field["selector"] == {"config_entry": {"integration": DOMAIN}}
 
     # tilemark.refresh works without entry_id when exactly one entry exists.
-    remote_calls = len(remote_tilemark.calls)
+    remote_calls = len(remote_tilemark.library_calls)
     await hass.services.async_call(DOMAIN, SERVICE_REFRESH, {}, blocking=True)
-    assert len(remote_tilemark.calls) == remote_calls + 1
+    assert len(remote_tilemark.library_calls) == remote_calls + 1
 
     # The service shares the 30-second cooldown with the page and button.
     with pytest.raises(HomeAssistantError, match="Try again in"):
         await hass.services.async_call(DOMAIN, SERVICE_REFRESH, {}, blocking=True)
-    assert len(remote_tilemark.calls) == remote_calls + 1
+    assert len(remote_tilemark.library_calls) == remote_calls + 1
 
     # The button entity is the automatable one-click refresh action.
     coordinator._last_manual_refresh = None
@@ -768,7 +805,7 @@ async def test_refresh_action_button_rate_limit_and_reachability_sensor(
     await hass.services.async_call(
         "button", "press", {"entity_id": refresh_entity_id}, blocking=True
     )
-    assert len(remote_tilemark.calls) == remote_calls + 2
+    assert len(remote_tilemark.library_calls) == remote_calls + 2
     with pytest.raises(HomeAssistantError, match="Try again in"):
         await hass.services.async_call(
             "button", "press", {"entity_id": refresh_entity_id}, blocking=True
@@ -782,7 +819,7 @@ async def test_refresh_action_button_rate_limit_and_reachability_sensor(
         {ATTR_ENTRY_ID: entry.entry_id},
         blocking=True,
     )
-    assert len(remote_tilemark.calls) == remote_calls + 3
+    assert len(remote_tilemark.library_calls) == remote_calls + 3
     with pytest.raises(HomeAssistantError, match="No TileMark entry"):
         await hass.services.async_call(
             DOMAIN,
@@ -896,7 +933,7 @@ async def test_allow_all_users_and_reconfigure(
     shared_admin = await hass.auth.async_create_user(
         "Shared Admin", group_ids=[GROUP_ID_ADMIN]
     )
-    calls_before = len(remote_tilemark.calls)
+    calls_before = len(remote_tilemark.library_calls)
     await hass.services.async_call(
         DOMAIN,
         SERVICE_REFRESH,
@@ -904,7 +941,7 @@ async def test_allow_all_users_and_reconfigure(
         blocking=True,
         context=Context(user_id=shared_admin.id),
     )
-    assert len(remote_tilemark.calls) == calls_before + 1
+    assert len(remote_tilemark.library_calls) == calls_before + 1
 
     # Turning sharing off again removes access and stops exposing library
     # counts as entities.
@@ -970,7 +1007,7 @@ async def test_reauth_replaces_a_rejected_key(
     client = await hass_client()
     state = await client.get(f"/api/tilemark/state/{entry.entry_id}")
     assert state.status == 200
-    assert remote_tilemark.calls[-1]["authorization"] == f"Bearer {NEW_KEY}"
+    assert remote_tilemark.library_calls[-1]["authorization"] == f"Bearer {NEW_KEY}"
 
 
 async def test_rejected_key_shows_invalid_auth_and_duplicate_aborts(

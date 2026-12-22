@@ -38,6 +38,7 @@ from .http import (
     TileMarkRefreshView,
     TileMarkStateView,
 )
+from .server_status import async_track_server_version
 from .session import async_create_tilemark_session
 
 # This integration is configured only through config entries. Declaring the
@@ -48,6 +49,7 @@ PLATFORMS: tuple[Platform, ...] = (
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.EVENT,
 )
 
 REFRESH_SERVICE_SCHEMA = vol.Schema({vol.Optional(ATTR_ENTRY_ID): cv.string})
@@ -117,6 +119,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     coordinator = TileMarkCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
+    # Never raises: without a server status the page works as usual.
+    await coordinator.server_status.async_refresh()
 
     hass.data.setdefault(DATA_COORDINATORS, {})[entry.entry_id] = coordinator
 
@@ -126,6 +130,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(coordinator.async_add_listener(lambda: None))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    async_track_server_version(hass, entry, coordinator.server_status)
 
     url_path = panel_url_path(entry.entry_id)
     if frontend.async_panel_exists(hass, url_path):

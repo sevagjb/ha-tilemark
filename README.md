@@ -25,6 +25,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 - Checks the server on a configurable interval (default **5 minutes**, set from **1 minute to 24 hours**) with a conditional `ETag` request, plus a throttled **Refresh** button.
 - Updates an open sidebar page **automatically** every 15 seconds while the tab is visible. No manual Refresh is needed when the backend receives new links.
 - Creates diagnostic **Last sync**, **Server reachable** and **Refresh** entities, plus **Links** and **Broken links** sensors when the library is shared, and a `tilemark.refresh` action for automations.
+- Can show the **sensors of your TileMark server** on the same device, without MQTT: links and broken links of all accounts, link checks, backups, cloud storage, the main server and the followers. This needs TileMark 2.19 and a [key made for it](#with-the-sensors-of-the-server).
 - Adds a **☰ menu button** to the page header whenever Home Assistant hides its own sidebar (phones, tablets, narrow windows, or the sidebar set to always hidden), so the page can open Home Assistant's navigation drawer.
 - Uses its own monochrome **`tilemark:logo`** sidebar icon, which follows the Home Assistant theme like the built-in icons.
 - Keeps the last loaded metadata in memory and marks it as stale if the server is unavailable.
@@ -32,13 +33,13 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ### What it does not do
 
-This is deliberately a **viewer**, not a full copy of the TileMark editor. You cannot add, edit, delete, reorder or mark links as broken from inside Home Assistant. It does not create one entity per link, does not need MQTT, and does not change the existing TileMark add-on's MQTT sensors. It shows only the links belonging to the account whose sync key you enter; groups that other people shared with that account are not part of TileMark's sync API.
+This is deliberately a **viewer**, not a full copy of the TileMark editor. You cannot add, edit, delete, reorder or mark links as broken from inside Home Assistant. It does not create one entity per link, does not need MQTT, and does not change the sensors TileMark sends over MQTT; see [Moving from the MQTT sensors](#moving-from-the-mqtt-sensors). It shows only the links belonging to the account whose sync key you enter; groups that other people shared with that account are not part of TileMark's sync API.
 
 A full interactive TileMark page embedded in Home Assistant would be a different design: it would need cross-site cookies or a server-side reverse proxy, and TileMark's strict frame and cross-site rules make that unreliable across browsers. This integration avoids those problems by using TileMark's purpose-built read-only sync API.
 
 ## Requirements
 
-- A running external TileMark server, version **2.17 or newer** (the sync v1 API). The integration is written for the TileMark 2.18 sync API.
+- A running external TileMark server, version **2.17 or newer** (the sync v1 API). The [sensors of the server](#sensors-of-the-server) need TileMark **2.19 or newer**; on an older server everything else works as before.
 - Home Assistant **2026.12.0 or newer** with custom integrations (Home Assistant OS, Supervised, Container or Core all work). The options screen needs current config-entry APIs, so `hacs.json` declares this minimum. Tested against **Home Assistant 2026.12.2**. Install it through the Home Assistant Marketplace or, if you use it, HACS.
 - The TileMark server must be reachable from Home Assistant itself, not just from your browser.
 - Use the server's **https** address where possible. Plain `http` works on a trusted network but sends the sync key unencrypted. A self-signed certificate, a login page in front of TileMark (Cloudflare Access and similar), or an HTTP-to-HTTPS redirect is not handled; use the final https address and a valid certificate.
@@ -74,6 +75,20 @@ A sync key can read that one account's links, notes and pictures and nothing els
 
 If the account already follows another TileMark, TileMark refuses to provide its library for another follower. Use an account that does not follow another TileMark, or configure the original server instead.
 
+### With the sensors of the server
+
+To also get the [sensors of the server](#sensors-of-the-server), the key must be made for that. On a TileMark **2.19 or newer**, signed in as an **admin**:
+
+1. Under **Let others sync from this one**, tick **For the Home Assistant integration, with the sensors of this server**.
+2. Press **Create sync key** and copy the key.
+3. **New here?** Enter it when you add the integration. **Do you use the integration already?** Open its entry's menu → **Reconfigure** and enter the new key. Then remove the old key on the server.
+
+Good to know:
+
+- An existing key can't get the sensors later. The choice is made when the key is created.
+- Give this key to Home Assistant only. TileMark refuses another TileMark that tries to follow with it.
+- If the person who made the key is no longer an admin, the sensors become unavailable. The page keeps working.
+
 ## Add the integration
 
 Enter:
@@ -105,9 +120,11 @@ Open the TileMark integration entry's menu → **Reconfigure**. You will re-ente
 
 If TileMark returns 401 or 403 for the key, Home Assistant starts a **reauthentication** flow. Create a new sync key on the same TileMark account and enter it there. A key for a different account/server is rejected in that flow; use **Reconfigure** to move the entry instead.
 
+This is only about a key that TileMark doesn't accept at all. A valid key that can't read the sensors of the server never starts it.
+
 ## Entities, refresh action and automations
 
-Each TileMark config entry creates a generic **TileMark** device with these entities:
+Each TileMark config entry creates a generic **TileMark** device with the entities below. With a [key made for it](#with-the-sensors-of-the-server), the [sensors of the server](#sensors-of-the-server) are on the same device.
 
 | Entity | Type | Meaning |
 | --- | --- | --- |
@@ -117,7 +134,7 @@ Each TileMark config entry creates a generic **TileMark** device with these enti
 | **Server reachable** | Diagnostic connectivity binary sensor | On after a successful check; off when the latest check failed |
 | **Refresh** | Diagnostic button | Fetch the latest links and pictures now |
 
-**Why the link-count sensors depend on sharing:** Home Assistant entity states are visible to every Home Assistant user unless an administrator has set up entity permissions. So a private TileMark entry creates only the three diagnostic entities, which do not contain library contents. Turn on **Allow all Home Assistant users to view this library** (or reconfigure it) to opt into the **Links** and **Broken links** sensors as well. Turning sharing off again deletes those two sensors from the entity list instead of leaving them as "no longer provided". When the recorder is running, their long-term statistics are cleared as well. Raw state history remains in the recorder until its normal purge (10 days by default); use `recorder.purge_entities` if you want it removed sooner. Dashboards or automations that reference the deleted count sensors stop working until sharing is enabled again. The page itself stays owner-only while sharing is off. The device name is generic and the entity names come from translation files, so neither repeats the TileMark username.
+**Why the link-count sensors depend on sharing:** Home Assistant entity states are visible to every Home Assistant user unless an administrator has set up entity permissions. So a private TileMark entry creates only the three diagnostic entities of this table, which do not contain library contents. Turn on **Allow all Home Assistant users to view this library** (or reconfigure it) to opt into the **Links** and **Broken links** sensors as well. Turning sharing off again deletes those two sensors from the entity list instead of leaving them as "no longer provided". When the recorder is running, their long-term statistics are cleared as well. Raw state history remains in the recorder until its normal purge (10 days by default); use `recorder.purge_entities` if you want it removed sooner. Dashboards or automations that reference the deleted count sensors stop working until sharing is enabled again. The page itself stays owner-only while sharing is off. The device name is generic and the entity names come from translation files, so neither repeats the TileMark username.
 
 The usual entity IDs are `sensor.tilemark_last_sync`, `binary_sensor.tilemark_server_reachable`, `button.tilemark_refresh`, `sensor.tilemark_links` and `sensor.tilemark_broken_links` (Home Assistant adds a suffix for additional entries). Existing entries keep any entity IDs that Home Assistant already generated. Find actual IDs under **Settings → Devices & services → TileMark → TileMark**.
 
@@ -125,7 +142,70 @@ The usual entity IDs are `sensor.tilemark_last_sync`, `binary_sensor.tilemark_se
 
 While the server is unreachable, the link-count sensors become unavailable when present, **Last sync** keeps the last good timestamp, and **Server reachable** stays available as "off". The Refresh button also stays available so you can retry it.
 
-Refresh from an automation with the button:
+### Sensors of the server
+
+These are the sensors TileMark can also send over MQTT, read through sync instead. They are about the **whole server**, all accounts together, and not only about the account of this entry.
+
+| Entity | Type | Shows |
+| --- | --- | --- |
+| **Server links** | Sensor | The number of links of all accounts together |
+| **Server broken links** | Sensor | How many of them the last check couldn't reach |
+| **Last link check** | Timestamp sensor | When all links were last checked |
+| **Link check** | Event | Fires when a check of all links finished, with `checked`, `broken`, `new_broken` and `finished` |
+| **Last backup** | Timestamp sensor | When the newest daily backup was made. Only while TileMark makes daily backups, or has some |
+| **Backup encryption** | Binary sensor | On when the daily backups are encrypted. There together with **Last backup** |
+| **OneDrive**, **Google Drive** | Connectivity binary sensor | Whether the cloud backup is connected. Only while you use it |
+| **OneDrive last upload**, **Google Drive last upload** | Timestamp sensor | When the last backup was uploaded |
+| **Main server** | Connectivity binary sensor | Whether the connection to the main server works. Only while an account on this server syncs from another TileMark |
+| **Follows** | Sensor | The address of that main server |
+| **Main server last sync** | Timestamp sensor | When that copy was last up to date, in whole hours |
+| **Follower …** | Connectivity binary sensor | One for each other sync key on the server, with the key's name. Its `address` attribute says where it last asked from |
+
+- **Who sees them:** every Home Assistant user, also when the library is private, because Home Assistant entities are visible to all users. That includes the names of your sync keys, the network addresses they are used from and the address of a main server. No link, title or note is part of them. If you don't want this, use an ordinary sync key.
+- **They come and go with the server.** A cloud storage, follower or backup that you add or remove in TileMark gets or loses its entities at the next check.
+- **When the server can't be reached,** they become unavailable, except **Link check**, which keeps showing the last check. The same happens when the key can't read them any more. They keep their entity IDs for when it works again. If you changed to an ordinary key on purpose, delete them on the device page.
+- **This integration's own key** has no **Follower** entity, because **Server reachable** already says whether that connection works.
+- **How often:** with every normal check (5 minutes by default) and with **Refresh**. When the server is too old or the key can't read the sensors, Home Assistant asks only once an hour.
+- **The TileMark version** of the server is shown on the device page.
+
+A message on your phone when a check finds newly broken links; replace the notify action with your phone:
+
+```yaml
+alias: TileMark broken links
+triggers:
+  - trigger: event.received
+    target:
+      entity_id: event.tilemark_link_check
+    options:
+      event_type:
+        - finished
+conditions:
+  - condition: template
+    value_template: "{{ state_attr('event.tilemark_link_check', 'new_broken') | int(0) > 0 }}"
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      title: TileMark
+      message: >-
+        Found {{ state_attr('event.tilemark_link_check', 'new_broken') }} new broken links
+        ({{ state_attr('event.tilemark_link_check', 'broken') }} in total).
+```
+
+A check that finishes while Home Assistant restarts is shown afterwards, but may not start this automation.
+
+### Moving from the MQTT sensors
+
+Both can run side by side, so you can move at your own pace:
+
+1. Get the sensors here with a [key made for it](#with-the-sensors-of-the-server).
+2. Change your dashboards and automations to the new entities. They have other entity IDs, and their history starts fresh. Three have another name: **Links** is **Server links**, **Broken links** is **Server broken links**, and **Last sync** is **Main server last sync**, because the integration already uses those names for its own account.
+3. On that TileMark server, turn off **Send to Home Assistant over MQTT** in **⚙ Settings → Home Assistant sensors**. Its MQTT device disappears.
+
+The integration replaces only the sensors of the server it connects to. If you also run the TileMark app in Home Assistant, that one's own sensors stay on MQTT.
+
+### Refresh from an automation
+
+Use the button:
 
 ```yaml
 actions:
@@ -155,7 +235,7 @@ In the same screen, set **Check interval** in minutes. It accepts **1–1440 min
 
 ### Diagnostics
 
-Open **TileMark → ⋮ → Download diagnostics** to save a JSON file containing whether a sync key is present (not the key), owner and sharing flags, check interval, coordinator success/error type, last successful time and library counts. It deliberately excludes the server address, the entry title/username, the sync key and all link titles, URLs, descriptions, notes and pictures.
+Open **TileMark → ⋮ → Download diagnostics** to save a JSON file containing whether a sync key is present (not the key), owner and sharing flags, check interval, coordinator success/error type, last successful time and library counts. For the sensors of the server it says whether the key can read them, the TileMark version, and how many clouds and followers there are. It deliberately excludes the server address, the entry title/username, the sync key the names and addresses of followers and main servers, and all link titles, URLs, descriptions, notes and pictures.
 
 ### Owner notice for old entries
 
@@ -166,6 +246,7 @@ If an entry made by version 0.1.0 has no recorded owner, its page shows a yellow
 ```
 TileMark server
   GET /api/sync               (Authorization: Bearer <sync key>, ETag)
+  GET /api/sync/status        (same key, own ETag; TileMark 2.19+, key made for it)
   GET /api/sync/pictures/<n>  (same key)
           ▲
           │  server-side only
@@ -174,6 +255,7 @@ Home Assistant custom integration
   DataUpdateCoordinator, default every 5 minutes (1–1440 configured)
   diagnostic entities: last-check sensor, connectivity binary sensor, refresh button
   link-count sensors: added only when the library is shared with all HA users
+  server sensors: own coordinator, so a problem there never affects the page
   service: tilemark.refresh
   diagnostics download
   sanitizes every server field
@@ -196,7 +278,7 @@ Security details:
 - Link addresses are accepted only with `http`/`https`. Pictures are accepted only when the current library references them, must have TileMark's safe file name shape, and must actually be WebP/PNG data.
 - Titles, notes, descriptions and group names are inserted into the page as text, never as HTML.
 - The thumbnail proxy and data endpoints require a signed-in Home Assistant user and apply the owner/sharing check. The publicly readable JavaScript module contains no per-user configuration.
-- Interactive `tilemark.refresh` and Refresh button calls apply that same access check. Every entity except the two count sensors is diagnostic; private entries do not create the count sensors, because Home Assistant entity states are visible to all HA users unless entity permissions are configured separately.
+- Interactive `tilemark.refresh` and Refresh button calls apply that same access check. Private entries do not create the two count sensors of the account, because Home Assistant entity states are visible to all HA users unless entity permissions are configured separately.
 - The page's appearance controls are viewer preferences saved in this browser. TileMark's sync API does not include the server's own theme, tile size or layout preferences, so those server settings are not mirrored in Home Assistant.
 
 ## Icons
@@ -225,7 +307,7 @@ Each group header has **XS, S, M and L** buttons. Use them to give that group it
 
 ## Limitations and notes
 
-- **Read-only.** Use **Open server** for edits. The existing TileMark add-on's MQTT sensors, if you use them, are separate and are not modified by this integration.
+- **Read-only.** Use **Open server** for edits. The sensors TileMark sends over MQTT, if you use them, are separate and are not modified by this integration.
 - **Freshness.** The page shows the last server snapshot and marks it stale after a failed update. The backend checks on the configured interval; an open, visible page picks up new data within about 15 seconds of it arriving. **Refresh** asks for an immediate check, limited to once per 30 seconds. Clicking a link does not write an "opened" record back to the server.
 - **Stable updates.** The page redraws only when the library content, stale state or owner notice actually changes; an unchanged check does not rebuild the list. When a redraw is needed, it preserves the page scroll position and restores keyboard focus to the same link, group, section or control.
 - **Refresh limit.** The page button, the Refresh button entity and the `tilemark.refresh` action share the 30-second limit per config entry. Automatic polling is not rate-limited by it.
@@ -276,8 +358,8 @@ The repository also runs **HACS validation** and **Hassfest** on pushes and pull
 ```bash
 python scripts/versioning.py check
 python scripts/versioning.py check --tag v0.4.8   # for the current release
-python scripts/versioning.py set 0.4.9           # local bump, normally done by the workflow
-python scripts/changelog.py check 0.4.9          # required before a release
+python scripts/versioning.py set 0.5.1           # local bump, normally done by the workflow
+python scripts/changelog.py check 0.5.1          # required before a release
 python scripts/changelog.py section 0.4.8        # notes used in the GitHub release
 ```
 
@@ -297,7 +379,7 @@ npm ci
 npm run test:js
 ```
 
-The suite covers URL and sync-response sanitization, sync key handling, `ETag`/304 refresh, config flow, reauthentication, reconfiguration, sidebar registration, owner-only and all-user access, picture proxying, stale/error states, search, group filtering, escaping and safe link URLs. The remote TileMark used in the tests is a small local stand-in that speaks sync v1; it does not replace a final check against your own server.
+The suite covers URL and sync-response sanitization, sync key handling, `ETag`/304 refresh, config flow, reauthentication, reconfiguration, sidebar registration, owner-only and all-user access, picture proxying, stale/error states, the sensors of the server, search, group filtering, escaping and safe link URLs. The remote TileMark used in the tests is a small local stand-in that speaks sync v1; it does not replace a final check against your own server.
 
 Repository layout:
 

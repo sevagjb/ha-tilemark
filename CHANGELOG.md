@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0
+
+The sensors of your TileMark server in Home Assistant, on the same device and without MQTT.
+
+### New
+
+- **Sensors of the server.** Everything TileMark can send over MQTT now also comes through sync: **Server links**, **Server broken links**, **Last link check**, **Last backup**, **Backup encryption**, **OneDrive** and **Google Drive** with their last upload, **Main server**, **Follows**, **Main server last sync**, and a **Follower** for each other sync key. They appear and disappear with what your server uses.
+- **Link check event.** It fires when TileMark finished checking all links, with how many are broken and how many of those are new. The README has an automation that sends this to your phone.
+- **The TileMark version** of the server is shown on the device page.
+
+### To get the sensors
+
+They need **TileMark 2.19 or newer** and a new sync key. As an admin on the server, tick **For the Home Assistant integration, with the sensors of this server** before you press **Create sync key**, then enter that key with **Reconfigure**. Without this, nothing changes: your key and an older server work as before.
+
+### Good to know
+
+- The sensors are about the whole server, and every Home Assistant user can see them, also when your library is private. That includes the names and network addresses of the followers.
+- The MQTT sensors keep working. Both can run side by side while you change your dashboards and automations to the new entities; the README explains how to move.
+- Downloaded diagnostics say whether the key can read the sensors, without names or addresses.
+
 ## 0.4.8
 
 Publishes the 0.4.7 documentation and TileMark 2.18.1 naming updates with correct version metadata.

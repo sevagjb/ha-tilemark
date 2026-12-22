@@ -6,12 +6,15 @@ import json
 from typing import Any, Self
 
 import pytest
+from status_payload import status_payload
 
 from custom_components.tilemark.api import (
     TileMarkCannotConnect,
     TileMarkClient,
     TileMarkInvalidAuth,
     TileMarkInvalidResponse,
+    TileMarkStatusNotPermitted,
+    TileMarkStatusNotSupported,
     TileMarkSyncUnavailable,
 )
 
@@ -263,3 +266,52 @@ async def test_picture_fetch_maps_rejected_key_to_invalid_auth() -> None:
     client = TileMarkClient(_Session(_Response(401)), BASE, KEY)  # type: ignore[arg-type]
     with pytest.raises(TileMarkInvalidAuth):
         await client.async_fetch_picture("10-123-abc.png")
+
+
+@pytest.mark.asyncio
+async def test_fetch_status_uses_its_own_address_and_etag() -> None:
+    session = _Session(
+        _Response(
+            200, body=json.dumps(status_payload()).encode(), headers={"ETag": '"s1"'}
+        ),
+        _Response(304),
+    )
+    client = TileMarkClient(session, BASE, KEY)  # type: ignore[arg-type]
+    fetched = await client.async_fetch_status()
+    assert fetched.etag == '"s1"'
+    assert fetched.status is not None
+    assert fetched.status.links == 128
+    assert (await client.async_fetch_status('"s1"')).status is None
+
+    first, second = session.calls
+    assert first["url"] == BASE + "/api/sync/status"
+    assert first["headers"]["Authorization"] == f"Bearer {KEY}"
+    # TileMark refuses a client that calls itself TileMark/x as a mirror.
+    assert first["headers"]["User-Agent"].startswith("HomeAssistant-TileMark/")
+    assert first["allow_redirects"] is False
+    assert second["headers"]["If-None-Match"] == '"s1"'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "body", "error"),
+    [
+        (403, b'{"error":"x","sync":1}', TileMarkStatusNotPermitted),
+        (401, b'{"error":"x","sync":1}', TileMarkInvalidAuth),
+        (401, b'{"error":"Please sign in.","setup":false}', TileMarkStatusNotSupported),
+        (404, b"", TileMarkStatusNotSupported),
+        (401, b"<html>", TileMarkInvalidResponse),
+        (200, b"<html>", TileMarkInvalidResponse),
+        (200, b"{}", TileMarkInvalidResponse),
+        (302, b"", TileMarkCannotConnect),
+        (304, b"", TileMarkCannotConnect),
+        (500, b"", TileMarkCannotConnect),
+    ],
+)
+async def test_fetch_status_maps_failures(
+    status: int, body: bytes, error: type[Exception]
+) -> None:
+    session = _Session(_Response(status, body=body))
+    client = TileMarkClient(session, BASE, KEY)  # type: ignore[arg-type]
+    with pytest.raises(error):
+        await client.async_fetch_status()

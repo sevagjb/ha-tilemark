@@ -62,6 +62,9 @@ PANEL_ASSET_PATH = "/tilemark_static/tilemark-panel.js"
 PANEL_URL_PREFIX = "tilemark-"
 
 UPDATE_INTERVAL = timedelta(minutes=DEFAULT_SCAN_INTERVAL_MINUTES)
+# How often to ask again when the server says that this key cannot read the
+# server status, or that it does not know that address. That rarely changes.
+STATUS_RETRY_INTERVAL = timedelta(hours=1)
 REQUEST_TIMEOUT = 30
 PICTURE_TIMEOUT = 60
 
@@ -69,9 +72,12 @@ PICTURE_TIMEOUT = 60
 # Keep the same picture limit and a smaller metadata limit: a library that
 # needs more than this is not useful as a sidebar page.
 MAX_SYNC_BYTES = 20 * 1024 * 1024
+MAX_STATUS_BYTES = 1024 * 1024
 MAX_PICTURE_BYTES = 20 * 1024 * 1024
 MAX_GROUPS = 5_000
 MAX_LINKS = 50_000
+MAX_CLOUDS = 20
+MAX_FOLLOWERS = 500
 
 USER_AGENT = "HomeAssistant-TileMark/0.4.8"
 
