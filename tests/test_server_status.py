@@ -136,6 +136,7 @@ async def test_all_server_sensors_on_the_device_of_a_private_entry(
         (None, StatusAccess.NOT_SUPPORTED),
         ("forbidden", StatusAccess.NOT_PERMITTED),
         ("broken", StatusAccess.UNKNOWN),
+        ("blocked", StatusAccess.BLOCKED),
     ],
 )
 async def test_without_a_server_status_everything_else_works(
@@ -406,6 +407,7 @@ async def test_diagnostics_have_no_names_or_addresses_of_the_server(
         ("forbidden", "_no_sensors"),
         (None, ""),
         ("broken", ""),
+        ("blocked", ""),
         (status_payload(), ""),
     ],
 )

@@ -57,6 +57,10 @@ class TileMarkStatusNotSupported(TileMarkError):
     """The server is older than TileMark 2.19 and has no status address."""
 
 
+class TileMarkStatusBlocked(TileMarkCannotConnect):
+    """Something in front of TileMark, such as a proxy, refused the request."""
+
+
 _ETAG_RE = re.compile(r"[ -~]{1,512}")
 _READ_CHUNK_SIZE = 64 * 1024
 
@@ -198,7 +202,8 @@ class TileMarkClient:
 
         Only a sync key that a TileMark admin made for this integration can
         read it. Any other valid key gets 403, which says nothing about the
-        library: it must never be treated as a rejected key.
+        library: it must never be treated as a rejected key. A 403 without
+        TileMark's own "sync" mark comes from something in front of it.
         """
         try:
             async with self._session.get(
@@ -210,15 +215,11 @@ class TileMarkClient:
                 status = response.status
                 if status == 304 and etag:
                     return StatusFetch(None, etag)
-                if status == 403:
-                    raise TileMarkStatusNotPermitted(
-                        "This sync key cannot read the server status."
-                    )
                 if status == 404:
                     raise TileMarkStatusNotSupported(
                         "This TileMark server does not offer its status."
                     )
-                if status not in (200, 401):
+                if status not in (200, 401, 403):
                     raise TileMarkCannotConnect(
                         f"TileMark returned HTTP {status} for the server status."
                     )
@@ -242,9 +243,21 @@ class TileMarkClient:
         try:
             payload: Any = json.loads(body)
         except (UnicodeDecodeError, ValueError) as err:
-            raise TileMarkInvalidResponse(
-                "The TileMark server did not return JSON for its status."
-            ) from err
+            if status == 403:
+                payload = None
+            else:
+                raise TileMarkInvalidResponse(
+                    "The TileMark server did not return JSON for its status."
+                ) from err
+        if status == 403:
+            if isinstance(payload, dict) and payload.get("sync"):
+                raise TileMarkStatusNotPermitted(
+                    "This sync key cannot read the server status."
+                )
+            raise TileMarkStatusBlocked(
+                "The request for the server status (/api/sync/status) was refused, "
+                "but not by TileMark. Check the proxy or firewall in front of it."
+            )
         if status == 401:
             # TileMark's sync addresses mark their answers with "sync". A server
             # before 2.19 does not know this address and only asks to sign in.

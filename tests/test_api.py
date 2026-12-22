@@ -13,6 +13,7 @@ from custom_components.tilemark.api import (
     TileMarkClient,
     TileMarkInvalidAuth,
     TileMarkInvalidResponse,
+    TileMarkStatusBlocked,
     TileMarkStatusNotPermitted,
     TileMarkStatusNotSupported,
     TileMarkSyncUnavailable,
@@ -297,6 +298,8 @@ async def test_fetch_status_uses_its_own_address_and_etag() -> None:
     ("status", "body", "error"),
     [
         (403, b'{"error":"x","sync":1}', TileMarkStatusNotPermitted),
+        (403, b"<html>Forbidden</html>", TileMarkStatusBlocked),
+        (403, b'{"error":"x"}', TileMarkStatusBlocked),
         (401, b'{"error":"x","sync":1}', TileMarkInvalidAuth),
         (401, b'{"error":"Please sign in.","setup":false}', TileMarkStatusNotSupported),
         (404, b"", TileMarkStatusNotSupported),

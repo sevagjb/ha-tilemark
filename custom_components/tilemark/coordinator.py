@@ -19,6 +19,7 @@ from .api import (
     TileMarkClient,
     TileMarkInvalidAuth,
     TileMarkInvalidResponse,
+    TileMarkStatusBlocked,
     TileMarkStatusNotPermitted,
     TileMarkStatusNotSupported,
     TileMarkSyncUnavailable,
@@ -92,6 +93,7 @@ class StatusAccess(StrEnum):
     AVAILABLE = "available"
     NOT_PERMITTED = "not_permitted"
     NOT_SUPPORTED = "not_supported"
+    BLOCKED = "blocked"
 
 
 class TileMarkStatusCoordinator(DataUpdateCoordinator[ServerStatus | None]):
@@ -131,6 +133,8 @@ class TileMarkStatusCoordinator(DataUpdateCoordinator[ServerStatus | None]):
             TileMarkCannotConnect,
             TileMarkInvalidResponse,
         ) as err:
+            if isinstance(err, TileMarkStatusBlocked):
+                self.access = StatusAccess.BLOCKED
             # A rejected key is reported by the library coordinator, which
             # starts reauthentication.
             raise UpdateFailed(str(err)) from err

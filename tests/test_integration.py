@@ -230,6 +230,9 @@ class _Handler(BaseHTTPRequestHandler):
             if status == "forbidden":
                 self._send(403, b'{"error":"No status for this key.","sync":1}')
                 return
+            if status == "blocked":
+                self._send(403, b"<html>Forbidden</html>", "text/html")
+                return
             if status == "broken":
                 self._send(500, b"oops")
                 return
