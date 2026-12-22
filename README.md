@@ -40,7 +40,7 @@ A full interactive TileMark page embedded in Home Assistant would be a different
 ## Requirements
 
 - A running external TileMark server, version **2.17 or newer** (the sync v1 API). The [sensors of the server](#sensors-of-the-server) need TileMark **2.19 or newer**; on an older server everything else works as before.
-- Home Assistant **2026.12.0 or newer** with custom integrations (Home Assistant OS, Supervised, Container or Core all work). The options screen needs current config-entry APIs, so `hacs.json` declares this minimum. Tested against **Home Assistant 2026.12.2**. Install it through the **Home Assistant Marketplace**, which is part of Home Assistant (before 2026.11 it was a separate download called HACS).
+- Home Assistant **2026.12.0 or newer** with custom integrations (Home Assistant OS, Supervised, Container or Core all work). The options screen needs current config-entry APIs, so `hacs.json` declares this minimum. Tested against **Home Assistant 2026.12.2**. Install it through the **Home Assistant Marketplace**, which is part of Home Assistant.
 - The TileMark server must be reachable from Home Assistant itself, not just from your browser.
 - Use the server's **https** address where possible. Plain `http` works on a trusted network but sends the sync key unencrypted. A self-signed certificate, a login page in front of TileMark (Cloudflare Access and similar), or an HTTP-to-HTTPS redirect is not handled; use the final https address and a valid certificate.
 

@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The Marketplace uses the same checks and the same hacs.json as HACS did.
+      # The official check for the Marketplace; it has no other name.
       - uses: hacs/action@main
         with:
           category: integration

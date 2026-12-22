@@ -6,8 +6,8 @@ The names Home Assistant uses now. The integration itself works exactly as befor
 
 ### Better
 
-- **Marketplace instead of HACS.** Since Home Assistant 2026.11, HACS is built in and called the **Marketplace** (**Settings → Marketplace**). The README and the text under each release now only say Marketplace.
-- **"App" instead of "add-on".** Home Assistant calls add-ons *apps* since 2026.2, so the README now speaks of the TileMark app.
+- **Home Assistant Marketplace.** The Marketplace is part of Home Assistant since 2026.11 (**Settings → Marketplace**). The README and the text under each release now only use that name.
+- **TileMark app.** *App* is what Home Assistant calls it since 2026.2, and the README now does too.
 - The file `hacs.json` keeps its name, because the Marketplace still reads it.
 
 ## 0.5.1
@@ -206,13 +206,13 @@ The sidebar page now follows the original TileMark design instead of showing a g
 - **Tile sizes.** **XS**, **S**, **M** and **L** sizes, including TileMark's slim extra-small list and dense small-tile grid, plus **Compact spacing** and **Full width**.
 - **The TileMark side panel.** Counts, coloured dots, indented subgroups, and **Favourites**, **Broken links**, **Ungrouped** and **All links** views.
 - **Settings in the page.** The header's settings gear controls style, mode, layout, tile size, compact spacing and width. Choices are saved per browser under `tilemark.viewerPrefs.v1`.
-- **A release workflow.** Manually run **Actions → Release**, enter a version, and the workflow checks versions, runs tests, commits the bump, pushes the tag and publishes the GitHub Release. It also validates version strings and runs HACS and Hassfest checks.
+- **A release workflow.** Manually run **Actions → Release**, enter a version, and the workflow checks versions, runs tests, commits the bump, pushes the tag and publishes the GitHub Release. It also validates version strings and runs Marketplace and Hassfest checks.
 
 ### Changed
 
 - **Original defaults.** A fresh page opens in Classic style, follows the device's light/dark mode and uses the Side panel layout with Medium tiles — no more oversized card grid.
 - **Closer card details.** Original logo, typography, shadows, rounded corners, pinned star in the title, note bar, broken-link label and group tags.
-- **README and screenshots.** Installation, options and security notes rewritten for the hosted Marketplace/HACS flow with new desktop and mobile preview images.
+- **README and screenshots.** Installation, options and security notes rewritten for the hosted Marketplace flow with new desktop and mobile preview images.
 
 ### Fixed
 
