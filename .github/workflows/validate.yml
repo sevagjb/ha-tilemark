@@ -9,11 +9,12 @@ permissions:
   contents: read
 
 jobs:
-  hacs:
-    name: HACS validation
+  marketplace:
+    name: Marketplace validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The official check for the Marketplace; it has no other name.
       - uses: hacs/action@main
         with:
           category: integration
