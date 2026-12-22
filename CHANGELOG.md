@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+Home Assistant now tells you when a sync key can't read the sensors of the server.
+
+### Better
+
+- **A clear message instead of missing sensors.** When you add TileMark, use **Reconfigure** or replace a key, and the server has sensors that this key can't read, the last screen says so and how to make the right key. The key still works for your links, as before.
+- The README has a list of what to check when the sensors don't show up.
+
 ## 0.5.0
 
 The sensors of your TileMark server in Home Assistant, on the same device and without MQTT.

@@ -43,10 +43,15 @@
       "sync_unavailable": "This TileMark account follows another TileMark, so it cannot be read with a sync key. Follow the original server instead or use an account that does not follow another TileMark.",
       "unknown": "Unexpected error. Check the Home Assistant log for details."
     },
+    "create_entry": {
+      "no_sensors": "Your links are connected. This key cannot read the sensors of the server, so they are not shown. If you want them, make a new sync key as an admin on the server: first tick \"For the Home Assistant integration, with the sensors of this server\", then press Create sync key. Enter that key with Reconfigure."
+    },
     "abort": {
       "already_configured": "This TileMark account is already set up in Home Assistant.",
       "reauth_successful": "The TileMark sync key was replaced.",
+      "reauth_successful_no_sensors": "The TileMark sync key was replaced. This key cannot read the sensors of the server, so they are not shown. If you want them, make a new sync key as an admin on the server: first tick \"For the Home Assistant integration, with the sensors of this server\", then press Create sync key. Enter that key with Reconfigure.",
       "reconfigure_successful": "TileMark was updated.",
+      "reconfigure_successful_no_sensors": "TileMark was updated. This key cannot read the sensors of the server, so they are not shown. If you want them, make a new sync key as an admin on the server: first tick \"For the Home Assistant integration, with the sensors of this server\", then press Create sync key. Enter that key with Reconfigure.",
       "wrong_account": "That sync key belongs to another TileMark server or account. Reconfigure the integration to change server or account."
     }
   },

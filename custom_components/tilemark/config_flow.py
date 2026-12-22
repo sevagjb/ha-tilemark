@@ -31,8 +31,10 @@ from homeassistant.helpers.selector import (
 from .api import (
     TileMarkCannotConnect,
     TileMarkClient,
+    TileMarkError,
     TileMarkInvalidAuth,
     TileMarkInvalidResponse,
+    TileMarkStatusNotPermitted,
     TileMarkSyncUnavailable,
 )
 from .const import (
@@ -119,8 +121,12 @@ def _request_user_id() -> str:
 
 async def _async_validate(
     hass: HomeAssistant, raw_base_url: Any, raw_key: Any
-) -> tuple[str, SyncLibrary]:
-    """Normalize the address and verify the key with a read-only request."""
+) -> tuple[str, SyncLibrary, bool]:
+    """Normalize the address and verify the key with read-only requests.
+
+    The last value is True when the server has sensors that this key cannot
+    read. That is no error, but the person has to know why they are missing.
+    """
     try:
         base_url = normalize_base_url(raw_base_url)
     except (TypeError, ValueError) as err:
@@ -138,11 +144,23 @@ async def _async_validate(
         fetched = await client.async_fetch_library()
         if fetched.library is None:
             raise TileMarkInvalidResponse("TileMark returned no library.")
-        return base_url, fetched.library
+        return base_url, fetched.library, await _async_lacks_sensors(client)
     finally:
         # A flow has no config entry to own this session yet. Detach the
         # Home Assistant connector so no per-flow session is left behind.
         session.detach()
+
+
+async def _async_lacks_sensors(client: TileMarkClient) -> bool:
+    """Return whether the server refuses its status to this valid key."""
+    try:
+        await client.async_fetch_status()
+    except TileMarkStatusNotPermitted:
+        return True
+    except TileMarkError:
+        # An older server, or a passing problem: the key is still fine.
+        return False
+    return False
 
 
 def _unique_id(library: SyncLibrary) -> str:
@@ -183,7 +201,7 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                base_url, library = await _async_validate(
+                base_url, library, no_sensors = await _async_validate(
                     self.hass, user_input[CONF_BASE_URL], user_input[CONF_API_KEY]
                 )
             except (
@@ -202,6 +220,7 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=f"{NAME} – {library.username}",
+                    description="no_sensors" if no_sensors else None,
                     data={
                         CONF_BASE_URL: base_url,
                         CONF_API_KEY: user_input[CONF_API_KEY].strip(),
@@ -245,7 +264,7 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                _base_url, library = await _async_validate(
+                _base_url, library, no_sensors = await _async_validate(
                     self.hass,
                     entry.data[CONF_BASE_URL],
                     user_input[CONF_API_KEY],
@@ -267,6 +286,11 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_update_reload_and_abort(
                     entry,
                     data_updates={CONF_API_KEY: user_input[CONF_API_KEY].strip()},
+                    reason=(
+                        "reauth_successful_no_sensors"
+                        if no_sensors
+                        else "reauth_successful"
+                    ),
                 )
 
         return self.async_show_form(
@@ -290,7 +314,7 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                base_url, library = await _async_validate(
+                base_url, library, no_sensors = await _async_validate(
                     self.hass, user_input[CONF_BASE_URL], user_input[CONF_API_KEY]
                 )
             except (
@@ -329,6 +353,11 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                     unique_id=unique_id,
                     title=f"{NAME} – {library.username}",
                     data_updates=data_updates,
+                    reason=(
+                        "reconfigure_successful_no_sensors"
+                        if no_sensors
+                        else "reconfigure_successful"
+                    ),
                 )
 
         return self.async_show_form(
