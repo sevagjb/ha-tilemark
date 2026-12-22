@@ -168,6 +168,13 @@ These are the sensors TileMark can also send over MQTT, read through sync instea
 - **How often:** with every normal check (5 minutes by default) and with **Refresh**. When the server is too old or the key can't read the sensors, Home Assistant asks only once an hour.
 - **The TileMark version** of the server is shown on the device page.
 
+**No sensors?** Check these:
+
+1. On the TileMark server, the key you entered says **With sensors** in **👤 Your account → Sync with another TileMark**. If it doesn't, it was made without the tick. That can't be changed: [make a new key](#with-the-sensors-of-the-server) and enter it with **Reconfigure**. From version 0.5.1, Home Assistant also tells you this when you enter such a key.
+2. The person who made the key is still an admin on that server.
+3. The server runs TileMark 2.19 or newer.
+4. In the [diagnostics](#diagnostics), `access` under `server_status` says what the server answered: `available`, `not_permitted` (points 1 and 2) or `not_supported` (point 3).
+
 A message on your phone when a check finds newly broken links; replace the notify action with your phone:
 
 ```yaml
@@ -358,8 +365,8 @@ The repository also runs **HACS validation** and **Hassfest** on pushes and pull
 ```bash
 python scripts/versioning.py check
 python scripts/versioning.py check --tag v0.4.8   # for the current release
-python scripts/versioning.py set 0.5.1           # local bump, normally done by the workflow
-python scripts/changelog.py check 0.5.1          # required before a release
+python scripts/versioning.py set 0.5.2           # local bump, normally done by the workflow
+python scripts/changelog.py check 0.5.2          # required before a release
 python scripts/changelog.py section 0.4.8        # notes used in the GitHub release
 ```
 

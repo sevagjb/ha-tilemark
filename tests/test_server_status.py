@@ -8,7 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
+    SOURCE_USER,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -26,7 +31,12 @@ from test_integration import (
     remote_tilemark,  # noqa: F401 - pytest fixture
 )
 
-from custom_components.tilemark.const import DATA_COORDINATORS, DOMAIN
+from custom_components.tilemark.const import (
+    CONF_API_KEY,
+    CONF_BASE_URL,
+    DATA_COORDINATORS,
+    DOMAIN,
+)
 from custom_components.tilemark.coordinator import StatusAccess
 from custom_components.tilemark.diagnostics import (
     async_get_config_entry_diagnostics,
@@ -154,16 +164,17 @@ async def test_unsupported_status_is_asked_hourly_and_appears_later(
     hass_admin_user: Any,
 ) -> None:
     entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
-    assert len(remote_tilemark.status_calls) == 1
+    # Once by the setup form, and once by the entry itself.
+    assert len(remote_tilemark.status_calls) == 2
     remote_tilemark.status = status_payload()
 
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=6))
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert len(remote_tilemark.status_calls) == 1
+    assert len(remote_tilemark.status_calls) == 2
 
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=61))
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert len(remote_tilemark.status_calls) == 2
+    assert len(remote_tilemark.status_calls) == 3
     assert _status_keys(hass, entry) == EVERYTHING
     assert _status(hass, entry).update_interval == timedelta(minutes=5)
 
@@ -254,7 +265,7 @@ async def test_unchanged_status_uses_its_own_etag(
     entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
     before = _status(hass, entry).data
     await _refresh(hass, entry)
-    first, second = remote_tilemark.status_calls
+    first, second = remote_tilemark.status_calls[-2:]
     assert first["if_none_match"] == ""
     assert second["if_none_match"]
     assert second["if_none_match"] != remote_tilemark._etag
@@ -387,3 +398,51 @@ async def test_diagnostics_have_no_names_or_addresses_of_the_server(
     serialized = json.dumps(diagnostics)
     for private in (KEY, "Office Docker", "203.0.113.7", "links.example.com"):
         assert private not in serialized
+
+
+@pytest.mark.parametrize(
+    ("status", "suffix"),
+    [
+        ("forbidden", "_no_sensors"),
+        (None, ""),
+        ("broken", ""),
+        (status_payload(), ""),
+    ],
+)
+async def test_flows_say_when_the_key_cannot_read_the_sensors(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,  # noqa: F811
+    status: dict[str, Any] | str | None,
+    suffix: str,
+) -> None:
+    """Only a refused key gets the message, and it is accepted all the same."""
+    remote_tilemark.status = status
+    key = {CONF_API_KEY: KEY}
+    full = key | {CONF_BASE_URL: remote_tilemark.base_url}
+    flows = hass.config_entries.flow
+
+    flow = await flows.async_init(DOMAIN, context={"source": SOURCE_USER})
+    created = await flows.async_configure(flow["flow_id"], full)
+    await hass.async_block_till_done()
+    assert created["description"] == ("no_sensors" if suffix else None)
+    entry = created["result"]
+    assert entry.state is ConfigEntryState.LOADED
+
+    for source, reason, data in (
+        (SOURCE_RECONFIGURE, "reconfigure_successful", full),
+        (SOURCE_REAUTH, "reauth_successful", key),
+    ):
+        flow = await flows.async_init(
+            DOMAIN,
+            context={"source": source, "entry_id": entry.entry_id},
+            data=entry.data if source == SOURCE_REAUTH else None,
+        )
+        result = await flows.async_configure(flow["flow_id"], data)
+        await hass.async_block_till_done()
+        assert result["reason"] == reason + suffix
+    strings = json.loads(
+        Path("custom_components/tilemark/translations/en.json").read_text()
+    )["config"]
+    assert "no_sensors" in strings["create_entry"]
+    assert f"reconfigure_successful{suffix}" in strings["abort"]
+    assert f"reauth_successful{suffix}" in strings["abort"]
