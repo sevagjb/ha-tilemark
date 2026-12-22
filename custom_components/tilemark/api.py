@@ -11,16 +11,19 @@ import aiohttp
 
 from .const import (
     MAX_PICTURE_BYTES,
+    MAX_STATUS_BYTES,
     MAX_SYNC_BYTES,
     PICTURE_TIMEOUT,
     REQUEST_TIMEOUT,
     USER_AGENT,
 )
 from .model import (
+    ServerStatus,
     SyncFormatError,
     SyncLibrary,
     SyncUnavailableError,
     is_valid_thumbnail_name,
+    parse_status_payload,
     parse_sync_payload,
     picture_content_type,
 )
@@ -46,6 +49,14 @@ class TileMarkSyncUnavailable(TileMarkError):
     """The account is itself a follower and cannot provide a sync library."""
 
 
+class TileMarkStatusNotPermitted(TileMarkError):
+    """The sync key is valid, but it cannot read the status of the server."""
+
+
+class TileMarkStatusNotSupported(TileMarkError):
+    """The server is older than TileMark 2.19 and has no status address."""
+
+
 _ETAG_RE = re.compile(r"[ -~]{1,512}")
 _READ_CHUNK_SIZE = 64 * 1024
 
@@ -61,6 +72,14 @@ class SyncFetch:
     library: SyncLibrary | None
     etag: str
     not_modified: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class StatusFetch:
+    """The result of one request to /api/sync/status; None when unchanged (304)."""
+
+    status: ServerStatus | None
+    etag: str
 
 
 class TileMarkClient:
@@ -173,6 +192,71 @@ class TileMarkClient:
         except SyncFormatError as err:
             raise TileMarkInvalidResponse(str(err)) from err
         return SyncFetch(library, response_etag)
+
+    async def async_fetch_status(self, etag: str = "") -> StatusFetch:
+        """Fetch the status of the whole server, or confirm it did not change.
+
+        Only a sync key that a TileMark admin made for this integration can
+        read it. Any other valid key gets 403, which says nothing about the
+        library: it must never be treated as a rejected key.
+        """
+        try:
+            async with self._session.get(
+                f"{self._base_url}/api/sync/status",
+                headers=self._headers("application/json", etag),
+                allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
+            ) as response:
+                status = response.status
+                if status == 304 and etag:
+                    return StatusFetch(None, etag)
+                if status == 403:
+                    raise TileMarkStatusNotPermitted(
+                        "This sync key cannot read the server status."
+                    )
+                if status == 404:
+                    raise TileMarkStatusNotSupported(
+                        "This TileMark server does not offer its status."
+                    )
+                if status not in (200, 401):
+                    raise TileMarkCannotConnect(
+                        f"TileMark returned HTTP {status} for the server status."
+                    )
+                body = await self._read_limited(
+                    response.content,
+                    MAX_STATUS_BYTES,
+                    "The TileMark server status is too large.",
+                )
+                response_etag = response.headers.get("ETag", "")
+                if not _ETAG_RE.fullmatch(response_etag):
+                    response_etag = ""
+        except TileMarkError:
+            raise
+        except TimeoutError as err:
+            raise TileMarkCannotConnect("The TileMark server timed out.") from err
+        except aiohttp.ClientError as err:
+            raise TileMarkCannotConnect(
+                "The TileMark server could not be reached."
+            ) from err
+
+        try:
+            payload: Any = json.loads(body)
+        except (UnicodeDecodeError, ValueError) as err:
+            raise TileMarkInvalidResponse(
+                "The TileMark server did not return JSON for its status."
+            ) from err
+        if status == 401:
+            # TileMark's sync addresses mark their answers with "sync". A server
+            # before 2.19 does not know this address and only asks to sign in.
+            if isinstance(payload, dict) and payload.get("sync"):
+                raise TileMarkInvalidAuth("TileMark rejected the sync key.")
+            raise TileMarkStatusNotSupported(
+                "This TileMark server is older than 2.19 and has no status address."
+            )
+        try:
+            return StatusFetch(parse_status_payload(payload), response_etag)
+        except SyncFormatError as err:
+            raise TileMarkInvalidResponse(str(err)) from err
 
     async def async_fetch_picture(self, name: str) -> bytes:
         """Fetch one thumbnail that belongs to this account's library."""

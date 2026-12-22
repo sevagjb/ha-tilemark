@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from typing import Any
+
 import pytest
+from status_payload import status_payload
 
 from custom_components.tilemark.model import (
     SyncFormatError,
@@ -10,6 +14,7 @@ from custom_components.tilemark.model import (
     is_safe_link_url,
     is_valid_thumbnail_name,
     normalize_base_url,
+    parse_status_payload,
     parse_sync_payload,
     picture_content_type,
 )
@@ -350,3 +355,57 @@ def test_parse_sync_payload_reports_follower_conflict() -> None:
                 "error": "That account is itself a copy of another TileMark. Follow the original.",
             }
         )
+
+
+def test_status_payload_is_parsed() -> None:
+    status = parse_status_payload(status_payload())
+    assert status.app_version == "2.19.0"
+    assert (status.links, status.broken) == (128, 2)
+    assert status.link_check is not None
+    assert status.link_check.finished == datetime(2026, 12, 20, 3, 10, tzinfo=UTC)
+    assert [cloud.id for cloud in status.clouds] == ["onedrive", "google"]
+    assert status.cloud("onedrive") is status.clouds[0]
+    assert status.cloud("dropbox") is None
+    assert status.follower(4) is status.followers[1]
+    assert status.follower(5) is None
+
+
+def test_status_payload_tolerates_bad_values() -> None:
+    status = parse_status_payload(
+        {
+            "format": "tilemark-status",
+            "version": 1,
+            "app": "2.19",
+            "links": "many",
+            "last_check": "yesterday",
+            "link_check": {"finished": "2026-12-20T03:10:00"},
+            "backup": [],
+            "clouds": [
+                {"id": "../x", "name": "Bad id"},
+                {"id": "onedrive"},
+                "text",
+                {"id": "google", "name": "Google Drive", "last_upload": 5},
+                {"id": "google", "name": "Twice"},
+            ],
+            "following": "links.example.com",
+            "followers": [{"id": 0}, {"id": 7, "name": " "}, {"id": 7, "name": "b"}],
+        }
+    )
+    assert status.app_version == ""
+    assert status.links == 0
+    assert status.last_check is None
+    assert status.link_check is None
+    assert status.backup is None
+    assert status.following is None
+    assert [(cloud.name, cloud.last_upload) for cloud in status.clouds] == [
+        ("Google Drive", None)
+    ]
+    assert [(item.id, item.name) for item in status.followers] == [(7, "7")]
+
+
+@pytest.mark.parametrize(
+    "payload", [None, [], {}, {"format": "tilemark-status", "version": 2}]
+)
+def test_status_payload_rejects_other_formats(payload: Any) -> None:
+    with pytest.raises(SyncFormatError):
+        parse_status_payload(payload)

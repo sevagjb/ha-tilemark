@@ -11,13 +11,15 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from .const import MAX_GROUPS, MAX_LINKS
+from .const import MAX_CLOUDS, MAX_FOLLOWERS, MAX_GROUPS, MAX_LINKS
 
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 _THUMB_RE = re.compile(r"[A-Za-z0-9_-]{1,190}\.(?:webp|png)")
+_CLOUD_ID_RE = re.compile(r"[a-z0-9_]{1,40}")
 _LOGIN_SUFFIX_RE = re.compile(r"/(?:login|save)$")
 
 
@@ -37,6 +39,77 @@ class SyncLibrary:
     install: str
     groups: tuple[dict[str, Any], ...]
     links: tuple[dict[str, Any], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LinkCheck:
+    """The result of the last finished check of all links."""
+
+    finished: datetime
+    checked: int
+    broken: int
+    new_broken: int
+
+
+@dataclass(frozen=True, slots=True)
+class BackupStatus:
+    """The daily backups of the whole TileMark server."""
+
+    last: datetime | None
+    encrypted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CloudStatus:
+    """One cloud storage that TileMark uploads its backups to."""
+
+    id: str
+    name: str
+    connected: bool
+    last_upload: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class FollowingStatus:
+    """The main server, when an account on this server is a copy of another."""
+
+    connected: bool
+    address: str
+    last_sync: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class FollowerStatus:
+    """One sync key on this server, and whether something still uses it."""
+
+    id: int
+    name: str
+    connected: bool
+    address: str
+    this_key: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ServerStatus:
+    """What TileMark tells about the whole server; None or empty is not in use."""
+
+    app_version: str
+    links: int
+    broken: int
+    last_check: datetime | None
+    link_check: LinkCheck | None
+    backup: BackupStatus | None
+    clouds: tuple[CloudStatus, ...]
+    following: FollowingStatus | None
+    followers: tuple[FollowerStatus, ...]
+
+    def cloud(self, cloud_id: str) -> CloudStatus | None:
+        """Return one cloud storage, or None when it is not in use."""
+        return next((cloud for cloud in self.clouds if cloud.id == cloud_id), None)
+
+    def follower(self, follower_id: int) -> FollowerStatus | None:
+        """Return one follower, or None when its sync key was removed."""
+        return next((item for item in self.followers if item.id == follower_id), None)
 
 
 def normalize_base_url(value: Any) -> str:
@@ -257,4 +330,101 @@ def parse_sync_payload(payload: Any) -> SyncLibrary:
         install=install,
         groups=tuple(groups),
         links=tuple(links),
+    )
+
+
+def _time(value: Any) -> datetime | None:
+    """Return an ISO-8601 time with a time zone as UTC, or None."""
+    if not isinstance(value, str) or len(value) > 40:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+        return parsed.astimezone(UTC) if parsed.tzinfo is not None else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _parse_clouds(raw_clouds: Any) -> tuple[CloudStatus, ...]:
+    """Return the valid cloud storages, each id once."""
+    clouds: dict[str, CloudStatus] = {}
+    for raw in raw_clouds if isinstance(raw_clouds, list) else ():
+        if not isinstance(raw, Mapping) or len(clouds) >= MAX_CLOUDS:
+            continue
+        cloud_id = _text(raw.get("id"), 41)
+        name = _text(raw.get("name"), 60).strip()
+        if name and _CLOUD_ID_RE.fullmatch(cloud_id) and cloud_id not in clouds:
+            clouds[cloud_id] = CloudStatus(
+                id=cloud_id,
+                name=name,
+                connected=_flag(raw.get("connected")),
+                last_upload=_time(raw.get("last_upload")),
+            )
+    return tuple(clouds.values())
+
+
+def _parse_followers(raw_followers: Any) -> tuple[FollowerStatus, ...]:
+    """Return the valid followers, each id once."""
+    followers: dict[int, FollowerStatus] = {}
+    for raw in raw_followers if isinstance(raw_followers, list) else ():
+        if not isinstance(raw, Mapping) or len(followers) >= MAX_FOLLOWERS:
+            continue
+        follower_id = _number(raw.get("id"))
+        if follower_id > 0 and follower_id not in followers:
+            followers[follower_id] = FollowerStatus(
+                id=follower_id,
+                name=_text(raw.get("name"), 100).strip() or str(follower_id),
+                connected=_flag(raw.get("connected")),
+                address=_text(raw.get("address"), 250),
+                this_key=_flag(raw.get("this_key")),
+            )
+    return tuple(followers.values())
+
+
+def parse_status_payload(payload: Any) -> ServerStatus:
+    """Validate and sanitize a TileMark ``GET /api/sync/status`` response.
+
+    Raises SyncFormatError when it is not a TileMark status v1 response.
+    """
+    if not isinstance(payload, Mapping):
+        raise SyncFormatError("The status response is not a JSON object.")
+    if payload.get("format") != "tilemark-status" or payload.get("version") != 1:
+        raise SyncFormatError("The server does not offer TileMark status format 1.")
+
+    app = payload.get("app")
+    link_check = None
+    raw_check = payload.get("link_check")
+    if isinstance(raw_check, Mapping) and (
+        finished := _time(raw_check.get("finished"))
+    ):
+        link_check = LinkCheck(
+            finished=finished,
+            checked=_number(raw_check.get("checked")),
+            broken=_number(raw_check.get("broken")),
+            new_broken=_number(raw_check.get("new_broken")),
+        )
+    backup = None
+    raw_backup = payload.get("backup")
+    if isinstance(raw_backup, Mapping):
+        backup = BackupStatus(
+            last=_time(raw_backup.get("last")),
+            encrypted=_flag(raw_backup.get("encrypted")),
+        )
+    following = None
+    raw_following = payload.get("following")
+    if isinstance(raw_following, Mapping):
+        following = FollowingStatus(
+            connected=_flag(raw_following.get("connected")),
+            address=_text(raw_following.get("address"), 250),
+            last_sync=_time(raw_following.get("last_sync")),
+        )
+    return ServerStatus(
+        app_version=_text(app.get("version"), 40) if isinstance(app, Mapping) else "",
+        links=_number(payload.get("links")),
+        broken=_number(payload.get("broken")),
+        last_check=_time(payload.get("last_check")),
+        link_check=link_check,
+        backup=backup,
+        clouds=_parse_clouds(payload.get("clouds")),
+        following=following,
+        followers=_parse_followers(payload.get("followers")),
     )

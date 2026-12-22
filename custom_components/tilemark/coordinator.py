@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from datetime import timedelta
+from enum import StrEnum
 from time import monotonic, time
 
 from homeassistant.config_entries import ConfigEntry
@@ -17,6 +19,8 @@ from .api import (
     TileMarkClient,
     TileMarkInvalidAuth,
     TileMarkInvalidResponse,
+    TileMarkStatusNotPermitted,
+    TileMarkStatusNotSupported,
     TileMarkSyncUnavailable,
 )
 from .const import (
@@ -30,8 +34,9 @@ from .const import (
     MAX_SIDEBAR_TITLE_LENGTH,
     MIN_SCAN_INTERVAL_MINUTES,
     RESERVED_SIDEBAR_TITLES,
+    STATUS_RETRY_INTERVAL,
 )
-from .model import SyncLibrary
+from .model import ServerStatus, SyncLibrary
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -80,6 +85,67 @@ def sidebar_title(entry: ConfigEntry) -> str:
         return DEFAULT_SIDEBAR_TITLE
 
 
+class StatusAccess(StrEnum):
+    """Whether this entry can read the status of its TileMark server."""
+
+    UNKNOWN = "unknown"
+    AVAILABLE = "available"
+    NOT_PERMITTED = "not_permitted"
+    NOT_SUPPORTED = "not_supported"
+
+
+class TileMarkStatusCoordinator(DataUpdateCoordinator[ServerStatus | None]):
+    """Hold the status of the whole TileMark server, when the key may read it.
+
+    It is separate from the library, so nothing that goes wrong here can make
+    the sidebar page stale or ask for a new sync key. ``data`` is None for an
+    ordinary sync key and for a server before TileMark 2.19; both are normal.
+    """
+
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, client: TileMarkClient
+    ) -> None:
+        self._normal_interval = timedelta(minutes=scan_interval_minutes(entry))
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} server status ({entry.title})",
+            update_interval=self._normal_interval,
+            always_update=False,
+        )
+        self.client = client
+        self.access = StatusAccess.UNKNOWN
+        self._etag = ""
+
+    async def _async_update_data(self) -> ServerStatus | None:
+        """Fetch changes, or return None when there is no status to read."""
+        try:
+            fetched = await self.client.async_fetch_status(self._etag)
+        except TileMarkStatusNotPermitted:
+            return self._no_status(StatusAccess.NOT_PERMITTED)
+        except TileMarkStatusNotSupported:
+            return self._no_status(StatusAccess.NOT_SUPPORTED)
+        except (
+            TileMarkInvalidAuth,
+            TileMarkCannotConnect,
+            TileMarkInvalidResponse,
+        ) as err:
+            # A rejected key is reported by the library coordinator, which
+            # starts reauthentication.
+            raise UpdateFailed(str(err)) from err
+        self.access = StatusAccess.AVAILABLE
+        self.update_interval = self._normal_interval
+        self._etag = fetched.etag
+        return self.data if fetched.status is None else fetched.status
+
+    def _no_status(self, access: StatusAccess) -> None:
+        """Remember why there is no status, and ask less often from now on."""
+        self.access = access
+        self._etag = ""
+        self.update_interval = max(self._normal_interval, STATUS_RETRY_INTERVAL)
+
+
 class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):
     """Hold the latest sanitized library from a single TileMark server."""
 
@@ -99,6 +165,7 @@ class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):
             always_update=True,
         )
         self.client = client
+        self.server_status = TileMarkStatusCoordinator(hass, entry, client)
         self._etag = ""
         self._last_manual_refresh: float | None = None
         # Last successful request, including an ETag 304 confirmation.
@@ -153,7 +220,7 @@ class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):
             if remaining > 0:
                 return math.ceil(remaining)
         self._last_manual_refresh = now
-        await self.async_refresh()
+        await asyncio.gather(self.async_refresh(), self.server_status.async_refresh())
         return 0
 
     @property

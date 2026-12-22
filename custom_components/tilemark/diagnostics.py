@@ -33,6 +33,8 @@ async def async_get_config_entry_diagnostics(
         entry.entry_id
     )
     library = coordinator.data if coordinator is not None else None
+    server = coordinator.server_status if coordinator is not None else None
+    status = server.data if server is not None else None
     links = list(library.links) if library is not None else []
     groups = list(library.groups) if library is not None else []
 
@@ -72,5 +74,17 @@ async def async_get_config_entry_diagnostics(
             "pinned_link_count": sum(1 for link in links if link["pinned"]),
             "group_count": len(groups),
             "picture_count": len({link["thumb"] for link in links if link["thumb"]}),
+        },
+        # No names or network addresses of followers, clouds or main servers.
+        "server_status": {
+            "access": str(server.access) if server is not None else None,
+            "last_update_success": (
+                bool(server.last_update_success) if server is not None else False
+            ),
+            "server_version": status.app_version if status is not None else None,
+            "backup": status is not None and status.backup is not None,
+            "following": status is not None and status.following is not None,
+            "cloud_count": len(status.clouds) if status is not None else 0,
+            "follower_count": len(status.followers) if status is not None else 0,
         },
     }
