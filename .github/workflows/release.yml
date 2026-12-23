@@ -1,12 +1,12 @@
 name: Release
 
+# After a merge into main: when CHANGELOG.md has a new version on top, test it, set that version
+# everywhere, and publish the tag and the GitHub release. Without a new version, or while it is
+# marked "(unreleased)", nothing happens. "Run workflow" does the same, to try again.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      version:
-        description: "New stable version without a leading v (for example 0.2.0)"
-        required: true
-        type: string
 
 permissions:
   contents: write
@@ -21,8 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: v${{ inputs.version }}
-      VERSION: ${{ inputs.version }}
     steps:
       - name: Require the main branch
         if: github.ref != 'refs/heads/main'
@@ -42,66 +40,81 @@ jobs:
       - name: Check current version consistency
         run: python scripts/versioning.py check
 
-      - name: Validate the requested version and that it is new
+      - name: Read the newest version and see if it is released
+        id: newest
         run: |
-          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "Invalid version '$VERSION'. Use X.Y.Z without a leading v." >&2
-            exit 1
+          VERSION="$(python scripts/changelog.py newest)"
+          TAG="v$VERSION"
+          TAGGED=true
+          RELEASED=true
+          if [ -z "$VERSION" ]; then
+            echo "::notice::The newest version in CHANGELOG.md is unreleased: nothing to release."
+          else
+            git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || TAGGED=false
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || RELEASED=false
+            if [ "$TAGGED$RELEASED" = truetrue ]; then
+              echo "::notice::$VERSION is already released: nothing to release."
+            elif [ "$TAGGED$RELEASED" = falsetrue ]; then
+              echo "::error::Release $TAG exists without its tag." >&2
+              exit 1
+            fi
           fi
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "Tag $TAG already exists." >&2
-            exit 1
-          fi
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already exists." >&2
-            exit 1
-          fi
-
-      - name: Check CHANGELOG.md has this version's release notes
-        run: python scripts/changelog.py check "$VERSION"
+          echo "tagged=$TAGGED" >> "$GITHUB_OUTPUT"
+          echo "released=$RELEASED" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Apply the version bump
-        run: python scripts/versioning.py set "$VERSION"
+        if: steps.newest.outputs.tagged == 'false'
+        run: |
+          # a pull request may have set the version already
+          python scripts/versioning.py check --tag "$TAG" 2>/dev/null || python scripts/versioning.py set "$VERSION"
 
       - name: Install Python test dependencies
+        if: steps.newest.outputs.tagged == 'false'
         run: python -m pip install -r requirements_test.txt
 
       - name: Lint Python
+        if: steps.newest.outputs.tagged == 'false'
         run: |
           ruff check custom_components tests
           ruff format --check custom_components tests
 
       - name: Run Python tests
+        if: steps.newest.outputs.tagged == 'false'
         run: python -m pytest -q
 
       - uses: actions/setup-node@v4
+        if: steps.newest.outputs.tagged == 'false'
         with:
           node-version: "22"
           cache: npm
 
       - name: Install JavaScript test dependencies
+        if: steps.newest.outputs.tagged == 'false'
         run: npm ci
 
       - name: Run sidebar JavaScript tests
+        if: steps.newest.outputs.tagged == 'false'
         run: npm run test:js
 
       - name: Confirm the bump and proposed tag agree
+        if: steps.newest.outputs.tagged == 'false'
         run: python scripts/versioning.py check --tag "$TAG"
 
       - name: Commit the bump, tag it and push both atomically
+        if: steps.newest.outputs.tagged == 'false'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add custom_components/tilemark/manifest.json custom_components/tilemark/const.py package.json package-lock.json
-          if git diff --cached --quiet; then
-            echo "The version bump produced no changes." >&2
-            exit 1
-          fi
-          git commit -m "Release $TAG"
+          git diff --cached --quiet || git commit -m "Release $TAG"
           git tag -a "$TAG" -m "TileMark $VERSION"
           git push --atomic origin "HEAD:refs/heads/main" "refs/tags/$TAG"
 
       - name: Publish the GitHub release
+        # also when an earlier run stopped after pushing the tag
+        if: steps.newest.outputs.released == 'false'
         run: |
           NOTES="$(python scripts/changelog.py section "$VERSION")"
           NOTES="$NOTES
