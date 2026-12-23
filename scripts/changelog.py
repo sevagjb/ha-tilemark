@@ -4,6 +4,7 @@
 Usage:
     python scripts/changelog.py check 0.4.0
     python scripts/changelog.py section 0.3.0
+    python scripts/changelog.py newest          # nothing while it is unreleased
 """
 
 from __future__ import annotations
@@ -67,6 +68,31 @@ def has_version(root: Path, version: str) -> bool:
     return section_for_version(root, version) is not None
 
 
+def newest_version(root: Path = REPO_ROOT) -> str | None:
+    """Return the version on top of the changelog, or None if it is unreleased.
+
+    ``## Unreleased`` and ``## 0.6.0 (unreleased)`` wait. Any other heading that
+    is not an exact version is an error, so a typing mistake is noticed.
+    """
+    for line in read_changelog(root).splitlines():
+        heading = HEADING_RE.fullmatch(line)
+        if heading is None:
+            continue
+        title = heading.group(1)
+        if VERSION_RE.fullmatch(title):
+            return title
+        waiting = title.lower().removesuffix(" (unreleased)")
+        if waiting == "unreleased" or (
+            waiting != title.lower() and VERSION_RE.fullmatch(waiting)
+        ):
+            return None
+        raise ChangelogError(
+            f"The first heading of CHANGELOG.md must be '## X.Y.Z' or "
+            f"'## X.Y.Z (unreleased)', not '## {title}'."
+        )
+    raise ChangelogError("CHANGELOG.md has no version heading.")
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -82,6 +108,7 @@ def _build_parser() -> argparse.ArgumentParser:
         command.add_argument(
             "version", help="Stable version to look for, for example 0.4.0"
         )
+    subparsers.add_parser("newest")
     return parser
 
 
@@ -89,11 +116,14 @@ def main(argv: list[str] | None = None) -> int:
     """Run the changelog CLI."""
     args = _build_parser().parse_args(argv)
     try:
+        if args.command == "newest":
+            print(newest_version(args.root) or "")
+            return 0
         section = section_for_version(args.root, args.version)
         if section is None:
             raise ChangelogError(
                 f"CHANGELOG.md has no '## {args.version}' section. "
-                "Add the release notes before running the Release workflow."
+                "Add the release notes first."
             )
         if args.command == "check":
             print(f"CHANGELOG.md has an entry for {args.version}.")

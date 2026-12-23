@@ -71,3 +71,33 @@ def test_cli_check_and_section(
 def test_missing_changelog_is_a_clear_error(tmp_path: Path) -> None:
     with pytest.raises(changelog.ChangelogError, match="Could not read"):
         changelog.has_version(tmp_path, "0.4.0")
+
+
+def test_newest_version_is_the_first_heading(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(tmp_path, "# Changelog\n\n## 0.10.0\n\n- New.\n\n## 0.9.0\n\n- Old.\n")
+    assert changelog.newest_version(tmp_path) == "0.10.0"
+    assert changelog.main(["--root", str(tmp_path), "newest"]) == 0
+    assert capsys.readouterr().out == "0.10.0\n"
+
+
+@pytest.mark.parametrize("title", ["Unreleased", "0.6.0 (unreleased)"])
+def test_an_unreleased_version_waits(
+    title: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(tmp_path, f"## {title}\n\n- Planned.\n\n## 0.5.0\n\n- Old.\n")
+    assert changelog.newest_version(tmp_path) is None
+    assert changelog.main(["--root", str(tmp_path), "newest"]) == 0
+    assert capsys.readouterr().out == "\n"
+
+
+@pytest.mark.parametrize("text", ["## 0.6\n", "## v0.6.0\n", "## Next\n", "# Log\n"])
+def test_an_unclear_first_heading_is_an_error(text: str, tmp_path: Path) -> None:
+    _write(tmp_path, text)
+    with pytest.raises(changelog.ChangelogError):
+        changelog.newest_version(tmp_path)
+
+
+def test_the_repository_changelog_can_be_released() -> None:
+    changelog.newest_version()  # raises when the first heading is unclear

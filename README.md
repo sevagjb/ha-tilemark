@@ -346,17 +346,17 @@ GitHub assigns a numeric repository ID automatically and it is not needed for Ho
 
 Home Assistant does not accept a push from GitHub. The Marketplace checks for a new **published GitHub release**, shows it to the user, and the user or an automation installs it. A restart is then needed to load the new files. The `Release` GitHub Actions workflow handles the GitHub side:
 
-1. Add a `## X.Y.Z` section with the release notes to [CHANGELOG.md](CHANGELOG.md) and commit it to `main`.
-2. In GitHub, open **Actions → Release → Run workflow**. Keep the branch on **main**, enter the same new version without a leading `v` (for example `0.4.8`), and run it. The workflow refuses to start if the changelog has no section for that version.
-3. The workflow checks that all version strings agree, refuses an existing tag/release or a version that is not newer, updates the version in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release v0.4.8`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release whose notes combine that changelog section with GitHub's generated notes.
+1. Put a `## X.Y.Z` section with the release notes on top of [CHANGELOG.md](CHANGELOG.md), in the pull request itself. Don't change the version anywhere else.
+2. Merge the pull request into `main`. That starts the release: the workflow checks that all version strings agree and that the version is newer, updates it in `manifest.json`, `const.py`, `package.json` and `package-lock.json`, runs all tests, commits the bump as `Release vX.Y.Z`, creates the annotated tag, pushes both atomically, and publishes a GitHub Release whose notes combine that changelog section with GitHub's generated notes.
+3. Without a new version on top of the changelog nothing is released. To merge now and release later, write `## X.Y.Z (unreleased)`; the release comes when a later change takes that mark away. If a run stopped halfway, open **Actions → Release → Run workflow** on **main** to try again.
 4. Home Assistant sees the release on its next check:
    - A repository added as a **custom repository by link** is refreshed through GitHub's API about every **48 hours**, at startup, and when you use **Update information** on it.
    - A repository in the official Marketplace catalog is read through the catalog, which is updated about every **4 hours** and checked about every **6 hours**.
 5. To refresh immediately, open **Settings → Marketplace → TileMark → ⋮ → Update information**. Then install the offered update from **Settings → Updates** and restart Home Assistant.
 
-**Do not use GitHub's Releases page to create a release, or push a tag manually.** That publishes a tag but skips the version bump, so Home Assistant still sees the previous version. Versions 0.4.2 and 0.4.3 were published that way and still identified the code as 0.4.1; 0.4.7 was published that way and still identified the code as 0.4.6. If a release happens this way, publish a new patch version through the workflow instead of moving the published tag.
+**Do not use GitHub's Releases page to create a release, or push a tag manually.** That publishes a tag but skips the version bump, so Home Assistant still sees the previous version. Versions 0.4.2 and 0.4.3 were published that way and still identified the code as 0.4.1; 0.4.7 was published that way and still identified the code as 0.4.6. If a release happens this way, release a new patch version through the changelog instead of moving the published tag.
 
-The release workflow uses the repository's `GITHUB_TOKEN` with `contents: write` and only runs when manually dispatched from `main`. When it runs, the tag and the `version` in `custom_components/tilemark/manifest.json` are kept identical by `scripts/versioning.py`. Do not edit one without the other.
+The release workflow uses the repository's `GITHUB_TOKEN` with `contents: write` and only runs on `main`. When it runs, the tag and the `version` in `custom_components/tilemark/manifest.json` are kept identical by `scripts/versioning.py`. Do not edit one without the other.
 
 For hands-off installation in Home Assistant, an automation can call the standard `update.install` action for the TileMark update entity whenever it shows an update. Plan for Home Assistant's restart afterward; silently restarting it is usually not desirable. The Marketplace itself does not force automatic restarts.
 
@@ -366,7 +366,8 @@ The repository also runs **Marketplace validation** and **Hassfest** on pushes a
 python scripts/versioning.py check
 python scripts/versioning.py check --tag v0.4.8   # for the current release
 python scripts/versioning.py set 0.5.2           # local bump, normally done by the workflow
-python scripts/changelog.py check 0.5.2          # required before a release
+python scripts/changelog.py newest               # the version a merge releases
+python scripts/changelog.py check 0.5.2          # is there a section for this version
 python scripts/changelog.py section 0.4.8        # notes used in the GitHub release
 ```
 
@@ -400,7 +401,7 @@ scripts/versioning.py         version consistency + release bump helper
 scripts/changelog.py          checks release notes exist and extracts them
 docs/                         preview screenshots
 .github/workflows/tests.yml   test workflow
-.github/workflows/release.yml manual release workflow
+.github/workflows/release.yml release after a merge
 .github/workflows/validate.yml Marketplace + Hassfest checks
 ```
 
