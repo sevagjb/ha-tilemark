@@ -10,16 +10,16 @@ from enum import StrEnum
 from time import monotonic, time
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
+    TileMarkBlocked,
     TileMarkCannotConnect,
     TileMarkClient,
     TileMarkInvalidAuth,
     TileMarkInvalidResponse,
-    TileMarkStatusBlocked,
     TileMarkStatusNotPermitted,
     TileMarkStatusNotSupported,
     TileMarkSyncUnavailable,
@@ -34,6 +34,7 @@ from .const import (
     MAX_SCAN_INTERVAL_MINUTES,
     MAX_SIDEBAR_TITLE_LENGTH,
     MIN_SCAN_INTERVAL_MINUTES,
+    NAME,
     RESERVED_SIDEBAR_TITLES,
     STATUS_RETRY_INTERVAL,
 )
@@ -86,6 +87,11 @@ def sidebar_title(entry: ConfigEntry) -> str:
         return DEFAULT_SIDEBAR_TITLE
 
 
+def library_unique_id(library: SyncLibrary) -> str:
+    """Return a stable id for one account on one TileMark install."""
+    return f"{library.install}:{library.username.casefold()}"
+
+
 class StatusAccess(StrEnum):
     """Whether this entry can read the status of its TileMark server."""
 
@@ -133,7 +139,7 @@ class TileMarkStatusCoordinator(DataUpdateCoordinator[ServerStatus | None]):
             TileMarkCannotConnect,
             TileMarkInvalidResponse,
         ) as err:
-            if isinstance(err, TileMarkStatusBlocked):
+            if isinstance(err, TileMarkBlocked):
                 self.access = StatusAccess.BLOCKED
             # A rejected key is reported by the library coordinator, which
             # starts reauthentication.
@@ -205,9 +211,33 @@ class TileMarkCoordinator(DataUpdateCoordinator[SyncLibrary]):
             raise UpdateFailed("TileMark returned an empty library unexpectedly.")
         self._etag = fetched.etag
         self.last_success_time = now
+        self._async_follow_account(fetched.library)
         if self.data is None or fetched.library != self.data:
             self.last_changed_time = now
         return fetched.library
+
+    @callback
+    def _async_follow_account(self, library: SyncLibrary) -> None:
+        """Keep the entry's identity right when the account changes its name.
+
+        A sync key belongs to one account for good. When the same key suddenly
+        answers with another username or installation, the user was renamed or
+        the server was moved, and it is still the same account.
+        """
+        entry = self.config_entry
+        unique_id = library_unique_id(library)
+        old_id = entry.unique_id
+        if old_id is None or old_id == unique_id:
+            return
+        if self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, unique_id):
+            return
+        old_title = f"{NAME} – {old_id.partition(':')[2]}"
+        title = entry.title
+        if title.casefold() == old_title.casefold():  # not renamed by the user
+            title = f"{NAME} – {library.username}"
+        self.hass.config_entries.async_update_entry(
+            entry, unique_id=unique_id, title=title
+        )
 
     async def async_manual_refresh(self) -> int:
         """Refresh now, throttled to one manual request per cooldown period.

@@ -68,10 +68,9 @@ STATUS_RETRY_INTERVAL = timedelta(hours=1)
 REQUEST_TIMEOUT = 30
 PICTURE_TIMEOUT = 60
 
-# TileMark allows a sync response up to 100 MiB and a picture up to 20 MiB.
-# Keep the same picture limit and a smaller metadata limit: a library that
-# needs more than this is not useful as a sidebar page.
-MAX_SYNC_BYTES = 20 * 1024 * 1024
+# The same limits as a TileMark that follows another one: a sync response up to
+# 100 MiB and a picture up to 20 MiB. MAX_LINKS links fit in it.
+MAX_SYNC_BYTES = 100 * 1024 * 1024
 MAX_STATUS_BYTES = 1024 * 1024
 MAX_PICTURE_BYTES = 20 * 1024 * 1024
 MAX_GROUPS = 5_000

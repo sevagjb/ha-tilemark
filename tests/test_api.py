@@ -9,11 +9,11 @@ import pytest
 from status_payload import status_payload
 
 from custom_components.tilemark.api import (
+    TileMarkBlocked,
     TileMarkCannotConnect,
     TileMarkClient,
     TileMarkInvalidAuth,
     TileMarkInvalidResponse,
-    TileMarkStatusBlocked,
     TileMarkStatusNotPermitted,
     TileMarkStatusNotSupported,
     TileMarkSyncUnavailable,
@@ -154,12 +154,42 @@ async def test_fetch_library_enforces_size_limit_on_a_chunked_response(
         await client.async_fetch_library()
 
 
+REFUSED = b'{"error":"This sync key is not valid.","sync":1}'
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [401, 403])
-async def test_fetch_library_maps_rejected_key_to_invalid_auth(status: int) -> None:
-    client = TileMarkClient(_Session(_Response(status)), BASE, KEY)  # type: ignore[arg-type]
+async def test_a_rejected_key_is_known_by_the_mark_of_tilemark() -> None:
+    session = _Session(_Response(401, body=REFUSED), _Response(401, body=REFUSED))
+    client = TileMarkClient(session, BASE, KEY)  # type: ignore[arg-type]
     with pytest.raises(TileMarkInvalidAuth):
         await client.async_fetch_library()
+    with pytest.raises(TileMarkInvalidAuth):
+        await client.async_fetch_picture("10-123-abc.webp")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize(
+    "body", [b"", b"<html>Forbidden</html>", b'{"error":"x"}', b"[]", b"x" * 100_000]
+)
+async def test_a_refusal_by_a_proxy_says_nothing_about_the_key(
+    status: int, body: bytes
+) -> None:
+    session = _Session(_Response(status, body=body), _Response(status, body=body))
+    client = TileMarkClient(session, BASE, KEY)  # type: ignore[arg-type]
+    with pytest.raises(TileMarkBlocked, match="proxy"):
+        await client.async_fetch_library()
+    with pytest.raises(TileMarkBlocked, match="proxy"):
+        await client.async_fetch_picture("10-123-abc.webp")
+
+
+@pytest.mark.asyncio
+async def test_the_server_is_told_how_often_it_is_asked() -> None:
+    session = _Session(_Response(304), _Response(304))
+    await TileMarkClient(session, BASE, KEY, 3600).async_fetch_library('"a"')  # type: ignore[arg-type]
+    await TileMarkClient(session, BASE, KEY).async_fetch_library('"a"')  # type: ignore[arg-type]
+    assert session.calls[0]["headers"]["X-TileMark-Interval"] == "3600"
+    assert "X-TileMark-Interval" not in session.calls[1]["headers"]
 
 
 @pytest.mark.asyncio
@@ -263,13 +293,6 @@ async def test_picture_fetch_maps_404_to_invalid_response() -> None:
 
 
 @pytest.mark.asyncio
-async def test_picture_fetch_maps_rejected_key_to_invalid_auth() -> None:
-    client = TileMarkClient(_Session(_Response(401)), BASE, KEY)  # type: ignore[arg-type]
-    with pytest.raises(TileMarkInvalidAuth):
-        await client.async_fetch_picture("10-123-abc.png")
-
-
-@pytest.mark.asyncio
 async def test_fetch_status_uses_its_own_address_and_etag() -> None:
     session = _Session(
         _Response(
@@ -298,8 +321,8 @@ async def test_fetch_status_uses_its_own_address_and_etag() -> None:
     ("status", "body", "error"),
     [
         (403, b'{"error":"x","sync":1}', TileMarkStatusNotPermitted),
-        (403, b"<html>Forbidden</html>", TileMarkStatusBlocked),
-        (403, b'{"error":"x"}', TileMarkStatusBlocked),
+        (403, b"<html>Forbidden</html>", TileMarkBlocked),
+        (403, b'{"error":"x"}', TileMarkBlocked),
         (401, b'{"error":"x","sync":1}', TileMarkInvalidAuth),
         (401, b'{"error":"Please sign in.","setup":false}', TileMarkStatusNotSupported),
         (404, b"", TileMarkStatusNotSupported),
