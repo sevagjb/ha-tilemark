@@ -114,11 +114,13 @@ Home Assistant panels are visible to all users or, with a separate setting, only
 
 ### Updating the address, account or sharing option
 
-Open the TileMark integration entry's menu → **Reconfigure**. You will re-enter the server address and a sync key, and can change **Allow all Home Assistant users**. Reconfiguring to an account on another server updates the page's identity and title. Going back to an already configured server/account aborts with "already configured".
+Open the TileMark integration entry's menu → **Reconfigure**. You can change the server address, the sync key and **Allow all Home Assistant users**. Leave the sync key empty to keep the current one. When the Home Assistant user who set up a private entry no longer exists, the person who saves Reconfigure becomes its owner. Reconfiguring to an account on another server updates the page's identity and title. Going back to an already configured server/account aborts with "already configured".
 
 ### Key removed or account no longer readable
 
-If TileMark returns 401 or 403 for the key, Home Assistant starts a **reauthentication** flow. Create a new sync key on the same TileMark account and enter it there. A key for a different account/server is rejected in that flow; use **Reconfigure** to move the entry instead.
+If TileMark says that the key is not valid, Home Assistant starts a **reauthentication** flow. Create a new sync key on the same TileMark account and enter it there. This also works when the server was reset and has an account with the same username again. A key for a different account/server is rejected in that flow; use **Reconfigure** to move the entry instead. Renaming the user in TileMark needs nothing: the entry takes over the new name.
+
+A **401 or 403 from something in front of TileMark**, such as a proxy, a firewall or a sign-in page, is not about the key. The page is then marked stale, the log says that the request was refused but not by TileMark, and the integration keeps trying at every check.
 
 This is only about a key that TileMark doesn't accept at all. A valid key that can't read the sensors of the server never starts it.
 
@@ -246,7 +248,7 @@ Open **TileMark → ⋮ → Download diagnostics** to save a JSON file containin
 
 ### Owner notice for old entries
 
-If an entry made by version 0.1.0 has no recorded owner, its page shows a yellow notice explaining that every signed-in Home Assistant user can currently view it. Open the integration's menu → **Reconfigure**, re-enter the sync key and save to record yourself as owner, or remove and add the entry again. New entries record their owner automatically. The notice is also returned as `owner_missing` by the state API for this page.
+If an entry made by version 0.1.0 has no recorded owner, its page shows a yellow notice explaining that every signed-in Home Assistant user can currently view it. Open the integration's menu → **Reconfigure** and save to record yourself as owner, or remove and add the entry again. New entries record their owner automatically. The notice is also returned as `owner_missing` by the state API for this page.
 
 ## How it works
 
@@ -318,8 +320,8 @@ Each group header has **XS, S, M and L** buttons. Use them to give that group it
 - **Freshness.** The page shows the last server snapshot and marks it stale after a failed update. The backend checks on the configured interval; an open, visible page picks up new data within about 15 seconds of it arriving. **Refresh** asks for an immediate check, limited to once per 30 seconds. Clicking a link does not write an "opened" record back to the server.
 - **Stable updates.** The page redraws only when the library content, stale state or owner notice actually changes; an unchanged check does not rebuild the list. When a redraw is needed, it preserves the page scroll position and restores keyboard focus to the same link, group, section or control.
 - **Refresh limit.** The page button, the Refresh button entity and the `tilemark.refresh` action share the 30-second limit per config entry. Automatic polling is not rate-limited by it.
-- **Pictures** are fetched on demand for cards near the viewport, at most four at a time. They are held as per-tab blob URLs and disappear when the tab/page is closed. If a picture fails, the card shows a coloured initial instead.
-- **Large libraries.** The page renders 120 cards at a time and loads more on demand. The integration accepts up to 20 MiB of sync metadata, 5,000 groups and 50,000 links.
+- **Pictures** are fetched on demand for cards near the viewport, at most four at a time. They are held as per-tab blob URLs and are released a minute after you leave the page. If a picture fails, the card shows a coloured initial instead.
+- **Large libraries.** The page renders 120 cards at a time and loads more on demand. The integration accepts up to 100 MiB of sync metadata, the same as TileMark itself, 5,000 groups and 50,000 links.
 - **English UI.** The configuration text and sidebar page are currently English only. TileMark content in any language is displayed as supplied by the server.
 - **Both can coexist.** Installing this integration does not install, update, disable or remove the TileMark app or server. You may see both sidebar items; use the one you prefer and remove the other separately if you no longer want it. Removing this integration removes its page and config entry; it never deletes data on the TileMark server.
 - **Backups.** As with other integration credentials, your Home Assistant backups contain the config entry and therefore the sync key. Protect and encrypt Home Assistant backups accordingly. Revoke the key on the server if a backup is exposed.

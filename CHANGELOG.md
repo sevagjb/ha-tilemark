@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.3
+
+Fixes from a review of the whole code. The most important one: a proxy that refuses a request no longer stops the integration.
+
+### Fixed
+
+- **A refusal by a proxy is not a wrong key.** When something in front of TileMark, such as Cloudflare or a sign-in page, answered one request with 401 or 403, Home Assistant asked for a new sync key and stopped checking. Now only TileMark itself can say that the key is wrong. Anything else is tried again at the next check, and the setup form says what is going on.
+- **Renaming your user in TileMark** no longer makes a later new key end in "belongs to another account". After a reset of the server, a new key for the same username works too.
+- **Very large libraries.** The limit is now the same as in TileMark, so 50,000 links fit. Large libraries no longer hold up Home Assistant while they are read.
+- **A subgroup shows how many links it has**, also when only the first part of a long group is on the page.
+- **Pictures are released from memory** a minute after you leave the page.
+
+### Better
+
+- **Reconfigure keeps your sync key** when you leave that field empty, so you can change the address or the sharing without a new key.
+- **A private page can get a new owner** when the Home Assistant user who set it up no longer exists: use **Reconfigure**.
+- **TileMark knows how often this integration checks**, so an interval of more than 5 minutes no longer shows as disconnected there. This needs TileMark 2.19.2.
+
 ## 0.5.2
 
 The names Home Assistant uses now. The integration itself works exactly as before.

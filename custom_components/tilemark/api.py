@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -57,12 +59,27 @@ class TileMarkStatusNotSupported(TileMarkError):
     """The server is older than TileMark 2.19 and has no status address."""
 
 
-class TileMarkStatusBlocked(TileMarkCannotConnect):
-    """Something in front of TileMark, such as a proxy, refused the request."""
+class TileMarkBlocked(TileMarkCannotConnect):
+    """Something in front of TileMark, such as a proxy, refused the request.
+
+    It says nothing about the sync key, so it is retried like any other
+    connection problem and never starts reauthentication.
+    """
 
 
 _ETAG_RE = re.compile(r"[ -~]{1,512}")
 _READ_CHUNK_SIZE = 64 * 1024
+_MAX_REFUSAL_BYTES = 64 * 1024
+
+
+async def _async_parse[T](parse: Callable[[Any], T], body: bytes) -> T:
+    """Decode and check an answer outside the event loop.
+
+    A large library takes long enough to hold up the rest of Home Assistant.
+    """
+    return await asyncio.get_running_loop().run_in_executor(
+        None, lambda: parse(json.loads(body))
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,10 +117,12 @@ class TileMarkClient:
         session: aiohttp.ClientSession,
         base_url: str,
         api_key: str,
+        interval_seconds: int = 0,
     ) -> None:
         self._session = session
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
+        self._interval_seconds = interval_seconds
 
     def _headers(self, accept: str, etag: str = "") -> dict[str, str]:
         headers = {
@@ -111,9 +130,33 @@ class TileMarkClient:
             "Authorization": f"Bearer {self._api_key}",
             "User-Agent": USER_AGENT,
         }
+        if self._interval_seconds:
+            # Lets the server know when it may call this integration
+            # disconnected. A server before TileMark 2.19.2 ignores it.
+            headers["X-TileMark-Interval"] = str(self._interval_seconds)
         if etag:
             headers["If-None-Match"] = etag
         return headers
+
+    async def _refusal(self, response: aiohttp.ClientResponse) -> TileMarkError:
+        """Return what a 401 or 403 means.
+
+        TileMark marks its own refusals with "sync". Anything else comes from
+        something in front of it, such as a proxy, a firewall or a sign-in
+        page, and may be gone at the next check.
+        """
+        try:
+            payload = json.loads(
+                await self._read_limited(response.content, _MAX_REFUSAL_BYTES, "")
+            )
+        except (TileMarkInvalidResponse, ValueError):
+            payload = None
+        if isinstance(payload, dict) and payload.get("sync"):
+            return TileMarkInvalidAuth("TileMark rejected the sync key.")
+        return TileMarkBlocked(
+            f"The request was refused with HTTP {response.status}, but not by "
+            "TileMark. Check the proxy or firewall in front of it."
+        )
 
     @staticmethod
     async def _read_limited(
@@ -153,7 +196,7 @@ class TileMarkClient:
                 if status == 304:
                     return SyncFetch(None, etag, not_modified=True)
                 if status in (401, 403):
-                    raise TileMarkInvalidAuth("TileMark rejected the sync key.")
+                    raise await self._refusal(response)
                 if status == 409:
                     raise TileMarkSyncUnavailable(
                         "This account is a follower and cannot itself be followed."
@@ -183,18 +226,15 @@ class TileMarkClient:
             ) from err
 
         try:
-            payload: Any = json.loads(body)
-        except (UnicodeDecodeError, ValueError) as err:
-            raise TileMarkInvalidResponse(
-                "The TileMark server did not return JSON."
-            ) from err
-
-        try:
-            library = parse_sync_payload(payload)
+            library = await _async_parse(parse_sync_payload, body)
         except SyncUnavailableError as err:
             raise TileMarkSyncUnavailable(str(err)) from err
         except SyncFormatError as err:
             raise TileMarkInvalidResponse(str(err)) from err
+        except ValueError as err:
+            raise TileMarkInvalidResponse(
+                "The TileMark server did not return JSON."
+            ) from err
         return SyncFetch(library, response_etag)
 
     async def async_fetch_status(self, etag: str = "") -> StatusFetch:
@@ -254,7 +294,7 @@ class TileMarkClient:
                 raise TileMarkStatusNotPermitted(
                     "This sync key cannot read the server status."
                 )
-            raise TileMarkStatusBlocked(
+            raise TileMarkBlocked(
                 "The request for the server status (/api/sync/status) was refused, "
                 "but not by TileMark. Check the proxy or firewall in front of it."
             )
@@ -286,7 +326,7 @@ class TileMarkClient:
             ) as response:
                 status = response.status
                 if status in (401, 403):
-                    raise TileMarkInvalidAuth("TileMark rejected the sync key.")
+                    raise await self._refusal(response)
                 if status == 404:
                     raise TileMarkInvalidResponse(
                         "The thumbnail is no longer available."

@@ -14,6 +14,7 @@
 const TILEMARK_ELEMENT = "tilemark-panel";
 const PAGE_SIZE = 120;
 const PICTURE_CONCURRENCY = 4;
+const PICTURE_KEEP_MS = 60 * 1000;
 const PREFS_KEY = "tilemark.viewerPrefs.v1";
 const GROUP_STATE_PREFIX = "tilemark.groupState.v1.";
 const AUTO_POLL_MS = 15000;
@@ -661,6 +662,7 @@ class TileMarkPanel extends HTMLElement {
   }
 
   connectedCallback() {
+    window.clearTimeout(this._pictureTimer);
     window.addEventListener("keydown", this._onKeydown);
     this.ownerDocument.addEventListener("visibilitychange", this._onVisibilityChange);
     if (this._wasDisconnected) {
@@ -684,6 +686,10 @@ class TileMarkPanel extends HTMLElement {
       this._imageObserver.disconnect();
       this._imageObserver = null;
     }
+    // A browser keeps these pictures in memory until they are released, even when the
+    // page is gone. Not at once: Home Assistant can take the page out and put it back.
+    window.clearTimeout(this._pictureTimer);
+    this._pictureTimer = window.setTimeout(() => this._resetPictures(), PICTURE_KEEP_MS);
   }
 
   _loadPreferences() {
@@ -1499,7 +1505,7 @@ class TileMarkPanel extends HTMLElement {
     return list;
   }
 
-  _subgroupBlock(child, links) {
+  _subgroupBlock(child, links, total) {
     const block = document.createElement("div");
     block.className = "group-block";
     block.dataset.groupBlock = String(child.id);
@@ -1517,7 +1523,7 @@ class TileMarkPanel extends HTMLElement {
     name.textContent = child.name;
     const count = document.createElement("span");
     count.className = "n";
-    count.textContent = String(links.length);
+    count.textContent = String(total);  // also when only the first part is drawn
     title.append(dot, name, count);
     title.addEventListener("click", () => this._selectView(String(child.id)));
     head.append(title, this._sizePicker(String(child.id)));
@@ -1575,7 +1581,7 @@ class TileMarkPanel extends HTMLElement {
         const slice = block.links.slice(0, remaining);
         remaining -= slice.length;
         shown += slice.length;
-        if (block.child) this._listGrid.append(this._subgroupBlock(block.child, slice));
+        if (block.child) this._listGrid.append(this._subgroupBlock(block.child, slice, block.links.length));
         else this._listGrid.append(this._cardList(slice, block.key, block.key));
       }
     } else {

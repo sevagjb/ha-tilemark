@@ -28,7 +28,7 @@ from .const import (
     SERVICE_REFRESH,
     panel_url_path,
 )
-from .coordinator import TileMarkCoordinator, sidebar_title
+from .coordinator import TileMarkCoordinator, scan_interval_minutes, sidebar_title
 from .http import (
     ICONSET_JS_PATH,
     PANEL_JS_PATH,
@@ -116,6 +116,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_create_tilemark_session(hass),
         entry.data[CONF_BASE_URL],
         entry.data[CONF_API_KEY],
+        interval_seconds=scan_interval_minutes(entry) * 60,
     )
     coordinator = TileMarkCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()

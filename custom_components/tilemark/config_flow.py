@@ -29,6 +29,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .api import (
+    TileMarkBlocked,
     TileMarkCannotConnect,
     TileMarkClient,
     TileMarkError,
@@ -53,6 +54,7 @@ from .const import (
 from .coordinator import (
     SidebarTitleError,
     clean_sidebar_title,
+    library_unique_id,
     scan_interval_minutes,
     sidebar_title,
 )
@@ -163,11 +165,6 @@ async def _async_lacks_sensors(client: TileMarkClient) -> bool:
     return False
 
 
-def _unique_id(library: SyncLibrary) -> str:
-    """Return a stable id for one account on one TileMark install."""
-    return f"{library.install}:{library.username.casefold()}"
-
-
 def _error_for(err: Exception) -> str:
     """Map validation failures to translation keys in strings.json."""
     if isinstance(err, InvalidBaseUrl):
@@ -178,6 +175,8 @@ def _error_for(err: Exception) -> str:
         return "invalid_response"
     if isinstance(err, TileMarkSyncUnavailable):
         return "sync_unavailable"
+    if isinstance(err, TileMarkBlocked):
+        return "blocked"
     if isinstance(err, TileMarkCannotConnect):
         return "cannot_connect"
     return "unknown"
@@ -216,7 +215,7 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected error while validating a TileMark server")
                 errors["base"] = "unknown"
             else:
-                await self.async_set_unique_id(_unique_id(library))
+                await self.async_set_unique_id(library_unique_id(library))
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=f"{NAME} – {library.username}",
@@ -281,10 +280,21 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected error while validating a TileMark server")
                 errors["base"] = "unknown"
             else:
-                if _unique_id(library) != entry.unique_id:
-                    return self.async_abort(reason="wrong_account")
+                unique_id = library_unique_id(library)
+                if unique_id != entry.unique_id:
+                    # The same username at the same address on another
+                    # installation: the server was reset or set up again.
+                    old_username = (entry.unique_id or "").partition(":")[2]
+                    if (
+                        library.username.casefold() != old_username
+                        or self.hass.config_entries.async_entry_for_domain_unique_id(
+                            DOMAIN, unique_id
+                        )
+                    ):
+                        return self.async_abort(reason="wrong_account")
                 return self.async_update_reload_and_abort(
                     entry,
+                    unique_id=unique_id,
                     data_updates={CONF_API_KEY: user_input[CONF_API_KEY].strip()},
                     reason=(
                         "reauth_successful_no_sensors"
@@ -313,9 +323,13 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
+            # TileMark shows a key only once, so an empty field keeps it.
+            api_key = (user_input.get(CONF_API_KEY) or "").strip() or entry.data[
+                CONF_API_KEY
+            ]
             try:
                 base_url, library, no_sensors = await _async_validate(
-                    self.hass, user_input[CONF_BASE_URL], user_input[CONF_API_KEY]
+                    self.hass, user_input[CONF_BASE_URL], api_key
                 )
             except (
                 InvalidBaseUrl,
@@ -329,7 +343,7 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected error while validating a TileMark server")
                 errors["base"] = "unknown"
             else:
-                unique_id = _unique_id(library)
+                unique_id = library_unique_id(library)
                 existing = self.hass.config_entries.async_entry_for_domain_unique_id(
                     DOMAIN, unique_id
                 )
@@ -337,7 +351,7 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_abort(reason="already_configured")
                 data_updates: dict[str, Any] = {
                     CONF_BASE_URL: base_url,
-                    CONF_API_KEY: user_input[CONF_API_KEY].strip(),
+                    CONF_API_KEY: api_key,
                     CONF_ALLOW_ALL_USERS: bool(
                         user_input.get(CONF_ALLOW_ALL_USERS, False)
                     ),
@@ -345,8 +359,13 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                 # Entries made by version 0.1.0 have no recorded owner because
                 # the real Home Assistant flow context has no user_id. Let the
                 # user who reconfigures such an entry claim ownership again.
+                # The same goes for an owner who is no longer a user here:
+                # nobody could open the page otherwise.
                 current_user_id = _request_user_id()
-                if not entry.data.get(CONF_OWNER_USER_ID) and current_user_id:
+                owner = entry.data.get(CONF_OWNER_USER_ID)
+                if current_user_id and (
+                    not owner or await self.hass.auth.async_get_user(owner) is None
+                ):
                     data_updates[CONF_OWNER_USER_ID] = current_user_id
                 return self.async_update_reload_and_abort(
                     entry,
@@ -367,7 +386,7 @@ class TileMarkConfigFlow(ConfigFlow, domain=DOMAIN):
                     vol.Required(
                         CONF_BASE_URL, default=entry.data[CONF_BASE_URL]
                     ): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
-                    vol.Required(CONF_API_KEY): TextSelector(
+                    vol.Optional(CONF_API_KEY): TextSelector(
                         TextSelectorConfig(type=TextSelectorType.PASSWORD)
                     ),
                     vol.Optional(

@@ -24,10 +24,10 @@
       },
       "reconfigure": {
         "title": "Reconfigure TileMark",
-        "description": "Enter the address and a sync key again. You can move the page to another TileMark server or account, or change who may view it.\n\nTo add the sensors of the server (TileMark 2.19+), enter a key that an admin created with \"For the Home Assistant integration, with the sensors of this server\" ticked. An existing key cannot be changed.",
+        "description": "You can move the page to another TileMark server or account, or change who may view it.\n\nTo add the sensors of the server (TileMark 2.19+), enter a key that an admin created with \"For the Home Assistant integration, with the sensors of this server\" ticked. An existing key cannot be changed.",
         "data": {
           "base_url": "TileMark server address",
-          "sync_key": "Sync key",
+          "sync_key": "New sync key (leave empty to keep the current one)",
           "allow_all_users": "Allow all Home Assistant users to view this library"
         },
         "data_description": {
@@ -39,6 +39,7 @@
       "invalid_url": "Use a complete http:// or https:// address with a host name, no query string, fragment or embedded username/password.",
       "invalid_auth": "TileMark rejected this sync key. Check that it is a sync key for this account and that it has not been removed.",
       "cannot_connect": "Could not connect to TileMark. Check the address, HTTPS certificate, and that the server is reachable from Home Assistant. Redirects and Cloudflare/Access sign-in pages are not supported.",
+      "blocked": "Something in front of TileMark refused the request, such as a proxy, a firewall or a sign-in page. Let Home Assistant reach /api/sync there without signing in. A TileMark server older than 2.17 gives this error too.",
       "invalid_response": "That server did not return a TileMark 2.17+ sync library. Check the address and server version.",
       "sync_unavailable": "This TileMark account follows another TileMark, so it cannot be read with a sync key. Follow the original server instead or use an account that does not follow another TileMark.",
       "unknown": "Unexpected error. Check the Home Assistant log for details."
@@ -52,7 +53,7 @@
       "reauth_successful_no_sensors": "The TileMark sync key was replaced. This key cannot read the sensors of the server, so they are not shown. If you want them, make a new sync key as an admin on the server: first tick \"For the Home Assistant integration, with the sensors of this server\", then press Create sync key. Enter that key with Reconfigure.",
       "reconfigure_successful": "TileMark was updated.",
       "reconfigure_successful_no_sensors": "TileMark was updated. This key cannot read the sensors of the server, so they are not shown. If you want them, make a new sync key as an admin on the server: first tick \"For the Home Assistant integration, with the sensors of this server\", then press Create sync key. Enter that key with Reconfigure.",
-      "wrong_account": "That sync key belongs to another TileMark server or account. Reconfigure the integration to change server or account."
+      "wrong_account": "That sync key belongs to another TileMark server or account. If you want that, or if the user was renamed in TileMark, enter it with Reconfigure instead."
     }
   },
   "options": {

@@ -1219,3 +1219,133 @@ async def test_options_flow_survives_missing_frontend_internals(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_SIDEBAR_TITLE] == "TileMark Safe"
     assert panels_config[panel_path]["title"] == "Manual title"
+
+
+async def test_a_refusal_by_a_proxy_is_retried_and_never_asks_for_a_key(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_client: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    client = await hass_client()
+
+    with monkeypatch.context() as blocked:
+        blocked.setattr(
+            _Handler,
+            "do_GET",
+            lambda self: self._send(403, b"<html>Forbidden</html>", "text/html"),
+        )
+        async_fire_time_changed(
+            hass, dt_util.utcnow() + timedelta(minutes=5, seconds=1)
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        picture = await client.get(
+            f"/api/tilemark/picture/{entry.entry_id}/10-123-abc.webp"
+        )
+        assert picture.status == 502
+        flow = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"],
+            {CONF_BASE_URL: remote_tilemark.base_url, CONF_API_KEY: KEY},
+        )
+        assert result["errors"] == {"base": "blocked"}
+        hass.config_entries.flow.async_abort(flow["flow_id"])
+    assert coordinator.last_update_success is False
+    assert hass.config_entries.flow.async_progress_by_handler(DOMAIN) == []
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=11))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.last_update_success is True
+
+
+async def test_a_renamed_tilemark_user_stays_the_same_account(
+    hass: HomeAssistant, remote_tilemark: RemoteTileMark, hass_admin_user: Any
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    coordinator = hass.data[DATA_COORDINATORS][entry.entry_id]
+    remote_tilemark.set_library({**library_payload(), "username": "Grace"})
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert entry.unique_id == "0123456789abcdef:grace"
+    assert entry.title == "TileMark – Grace"
+
+    # A title chosen in Home Assistant stays.
+    hass.config_entries.async_update_entry(entry, title="Ours")
+    remote_tilemark.set_library({**library_payload(), "username": "Ada"})
+    await coordinator.async_refresh()
+    assert (entry.unique_id, entry.title) == ("0123456789abcdef:ada", "Ours")
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"install": "fedcba9876543210"}, "reauth_successful"),
+        ({"username": "Grace"}, "wrong_account"),
+    ],
+)
+async def test_reauth_after_a_server_reset(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    change: dict[str, str],
+    reason: str,
+) -> None:
+    entry = await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    remote_tilemark.set_library({**library_payload(), **change})
+    remote_tilemark.expected_key = NEW_KEY
+    await hass.data[DATA_COORDINATORS][entry.entry_id].async_refresh()
+    await hass.async_block_till_done()
+    (flow,) = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {CONF_API_KEY: NEW_KEY}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == reason
+    if reason == "reauth_successful":
+        assert entry.unique_id == "fedcba9876543210:ada"
+        assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_reconfigure_keeps_the_key_and_takes_over_from_a_deleted_owner(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_client: Any,
+) -> None:
+    owner = await hass.auth.async_create_user("Owner", group_ids=[GROUP_ID_ADMIN])
+    entry = await _create_entry(hass, remote_tilemark, owner.id)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_OWNER_USER_ID: owner.id}
+    )
+    client = await hass_client()
+
+    async def reconfigure() -> None:
+        response = await client.post(
+            "/api/config/config_entries/flow",
+            json={"handler": DOMAIN, "entry_id": entry.entry_id},
+        )
+        flow = await response.json()
+        response = await client.post(
+            f"/api/config/config_entries/flow/{flow['flow_id']}",
+            json={
+                CONF_BASE_URL: remote_tilemark.base_url,
+                CONF_ALLOW_ALL_USERS: False,
+            },
+        )
+        assert (await response.json())["reason"] == "reconfigure_successful"
+        await hass.async_block_till_done()
+
+    await reconfigure()
+    assert entry.data[CONF_API_KEY] == KEY
+    assert entry.data[CONF_OWNER_USER_ID] == owner.id  # not while the owner exists
+
+    await hass.auth.async_remove_user(owner)
+    await reconfigure()
+    assert entry.data[CONF_OWNER_USER_ID] == hass_admin_user.id
+    page = await client.get(f"/api/tilemark/state/{entry.entry_id}")
+    assert page.status == 200

@@ -828,3 +828,38 @@ test("reattaching the panel preserves loaded pictures without refetching them", 
   assert.equal(env.revoked.length, 0);
   element.remove();
 });
+
+test("pictures are released a while after the page is left, and come back with it", async () => {
+  const env = createEnvironment(defaultResponder());
+  const timers = [];
+  const setTimeout = env.window.setTimeout.bind(env.window);
+  env.window.setTimeout = (run, ms) => (ms === 60_000 ? timers.push(run) : setTimeout(run, ms));
+  const element = addPanel(env);
+  await flush();
+  const url = cards(element)[0].querySelector("img[data-thumb]").src;
+
+  element.remove();
+  assert.equal(env.revoked.length, 0);
+  timers.at(-1)();
+  assert.deepEqual(env.revoked, [url]);
+
+  env.window.document.body.append(element);
+  await flush();
+  assert.ok(cards(element)[0].querySelector("img[data-thumb]").src.startsWith("blob:"));
+  assert.equal(env.calls.filter((call) => call.url.includes("/picture/")).length, 2);
+  element.remove();
+});
+
+test("a subgroup shows how many links it has, also when only a part is drawn", async () => {
+  const base = snapshot();
+  const links = Array.from({ length: 150 }, (_, index) => ({
+    ...base.links[1], id: index + 1, url: `https://example.com/${index + 1}`, group_id: 2, position: index + 1,
+  }));
+  const env = createEnvironment(defaultResponder({ data: snapshot({ links }) }));
+  const element = addPanel(env);
+  await flush();
+  element.shadowRoot.querySelector('[data-view="1"]').click();
+  assert.equal(cards(element).length, 120);
+  assert.equal(element.shadowRoot.querySelector(".sub-head .n").textContent, "150");
+  element.remove();
+});
