@@ -1,0 +1,183 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mit TileMark verbinden",
+        "description": "Gib die Adresse eines vorhandenen TileMark-Servers (ab 2.17) und einen Sync-Schlüssel für dein Konto ein. Erstelle den Schlüssel auf dem Server unter Dein Konto → Mit einem anderen TileMark synchronisieren. Die Seite in Home Assistant ist schreibgeschützt.\n\nMöchtest du auch die Sensoren des Servers (ab TileMark 2.19), etwa für Sicherungen, Cloud-Speicher und Follower? Dann setzt ein Admin vor dem Erstellen des Schlüssels das Häkchen bei „Für die Home Assistant-Integration, mit den Sensoren dieses Servers“.",
+        "data": {
+          "base_url": "Adresse des TileMark-Servers",
+          "sync_key": "Sync-Schlüssel",
+          "allow_all_users": "Alle Home Assistant-Benutzer dürfen diese Links ansehen"
+        },
+        "data_description": {
+          "base_url": "Gib die vollständige Adresse des Servers ein, einschließlich eines Pfads, falls ein Reverse Proxy einen verwendet.",
+          "sync_key": "Beginnt mit tmsync_. Er kann die eigenen Links, Gruppen, Notizen und Bilder dieses Kontos lesen, aber nichts ändern. Ein Schlüssel für die Home Assistant-Integration liest auch die Sensoren des Servers, die jeder Home Assistant-Benutzer sehen kann.",
+          "allow_all_users": "Standardmäßig aus: Nur der Home Assistant-Benutzer, der diese Integration hinzufügt, kann die Seite laden, und die Sensoren „Links“ und „Defekte Links“ werden nicht erstellt. Ein: Jeder Home Assistant-Benutzer kann die Seite laden und diese Zahlen sehen."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Den Sync-Schlüssel von TileMark ersetzen",
+        "description": "Der Sync-Schlüssel für {server} wurde abgelehnt oder entfernt. Erstelle einen neuen Sync-Schlüssel für dasselbe TileMark-Konto und gib ihn hier ein. Verwendest du die Sensoren des Servers? Dann setze beim Erstellen wieder das Häkchen bei „Für die Home Assistant-Integration, mit den Sensoren dieses Servers“.",
+        "data": {
+          "sync_key": "Neuer Sync-Schlüssel"
+        }
+      },
+      "reconfigure": {
+        "title": "TileMark neu konfigurieren",
+        "description": "Du kannst die Seite auf einen anderen TileMark-Server oder ein anderes Konto umstellen oder ändern, wer sie ansehen darf.\n\nUm die Sensoren des Servers hinzuzufügen (ab TileMark 2.19), gib einen Schlüssel ein, den ein Admin mit dem Häkchen bei „Für die Home Assistant-Integration, mit den Sensoren dieses Servers“ erstellt hat. Ein vorhandener Schlüssel kann nicht geändert werden.",
+        "data": {
+          "base_url": "Adresse des TileMark-Servers",
+          "sync_key": "Neuer Sync-Schlüssel (leer lassen, um den aktuellen zu behalten)",
+          "allow_all_users": "Alle Home Assistant-Benutzer dürfen diese Links ansehen"
+        },
+        "data_description": {
+          "allow_all_users": "Wenn du dies einschaltest, werden auch die Sensoren „Links“ und „Defekte Links“ erstellt. Entitäten von Home Assistant sind für alle Home Assistant-Benutzer sichtbar, es sei denn, dein Administrator hat den Zugriff auf Entitäten eingeschränkt."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Verwende eine vollständige http://- oder https://-Adresse mit einem Hostnamen, ohne Abfrageparameter, Fragment oder enthaltenen Benutzernamen/Passwort.",
+      "invalid_auth": "TileMark hat diesen Sync-Schlüssel abgelehnt. Prüfe, ob es ein Sync-Schlüssel für dieses Konto ist und ob er nicht entfernt wurde.",
+      "cannot_connect": "Verbindung zu TileMark nicht möglich. Prüfe die Adresse, das HTTPS-Zertifikat und ob Home Assistant den Server erreichen kann. Weiterleitungen und Anmeldeseiten von Cloudflare/Access werden nicht unterstützt.",
+      "blocked": "Etwas vor TileMark hat die Anfrage abgelehnt, etwa ein Proxy, eine Firewall oder eine Anmeldeseite. Erlaube Home Assistant dort den Zugriff auf /api/sync ohne Anmeldung. Ein TileMark-Server vor 2.17 führt ebenfalls zu diesem Fehler.",
+      "invalid_response": "Dieser Server hat keine gültige Antwort von TileMark ab 2.17 geliefert. Prüfe die Adresse und die Version des Servers.",
+      "sync_unavailable": "Dieses TileMark-Konto folgt einem anderen TileMark und kann daher nicht mit einem Sync-Schlüssel gelesen werden. Verwende den ursprünglichen Server oder ein Konto, das keinem anderen TileMark folgt.",
+      "unknown": "Unerwarteter Fehler. Einzelheiten stehen im Protokoll von Home Assistant."
+    },
+    "create_entry": {
+      "no_sensors": "Deine Links sind verbunden. Dieser Schlüssel kann die Sensoren des Servers nicht lesen, daher werden sie nicht angezeigt. Wenn du sie möchtest, erstelle als Admin einen neuen Sync-Schlüssel auf dem Server: Setze zuerst das Häkchen bei „Für die Home Assistant-Integration, mit den Sensoren dieses Servers“ und klicke dann auf „Sync-Schlüssel erstellen“. Gib diesen Schlüssel über „Neu konfigurieren“ ein."
+    },
+    "abort": {
+      "already_configured": "Dieses TileMark-Konto ist in Home Assistant bereits eingerichtet.",
+      "reauth_successful": "Der Sync-Schlüssel von TileMark wurde ersetzt.",
+      "reauth_successful_no_sensors": "Der Sync-Schlüssel von TileMark wurde ersetzt. Dieser Schlüssel kann die Sensoren des Servers nicht lesen, daher werden sie nicht angezeigt. Wenn du sie möchtest, erstelle als Admin einen neuen Sync-Schlüssel auf dem Server: Setze zuerst das Häkchen bei „Für die Home Assistant-Integration, mit den Sensoren dieses Servers“ und klicke dann auf „Sync-Schlüssel erstellen“. Gib diesen Schlüssel über „Neu konfigurieren“ ein.",
+      "reconfigure_successful": "TileMark wurde aktualisiert.",
+      "reconfigure_successful_no_sensors": "TileMark wurde aktualisiert. Dieser Schlüssel kann die Sensoren des Servers nicht lesen, daher werden sie nicht angezeigt. Wenn du sie möchtest, erstelle als Admin einen neuen Sync-Schlüssel auf dem Server: Setze zuerst das Häkchen bei „Für die Home Assistant-Integration, mit den Sensoren dieses Servers“ und klicke dann auf „Sync-Schlüssel erstellen“. Gib diesen Schlüssel über „Neu konfigurieren“ ein.",
+      "wrong_account": "Dieser Sync-Schlüssel gehört zu einem anderen TileMark-Server oder Konto. Wenn du das möchtest oder der Benutzer in TileMark umbenannt wurde, gib ihn stattdessen über „Neu konfigurieren“ ein."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "TileMark-Optionen",
+        "description": "Wähle den Namen der TileMark-Seite in der Seitenleiste und wie oft Home Assistant deinen TileMark-Server auf Änderungen prüft. Die geöffnete Seite aktualisiert sich von selbst, wenn neue Daten eintreffen.",
+        "data": {
+          "sidebar_title": "Name in der Seitenleiste",
+          "scan_interval_minutes": "Prüfintervall"
+        },
+        "data_description": {
+          "sidebar_title": "Der Name dieser TileMark-Seite in der Seitenleiste von Home Assistant, höchstens 50 Zeichen. Leer lassen für „TileMark“. Namen, die Home Assistant für eigene Seiten verwendet, etwa home oder config, sind nicht möglich.",
+          "scan_interval_minutes": "Minuten zwischen zwei Prüfungen, von 1 bis 1440. Standard ist 5. Unveränderte Links werden dabei nicht erneut heruntergeladen."
+        }
+      }
+    },
+    "error": {
+      "sidebar_title_too_long": "Verwende einen Namen mit höchstens 50 Zeichen.",
+      "sidebar_title_reserved": "Wähle einen anderen Namen. Eine eigene Seite von Home Assistant verwendet dieses Wort, und es würde stattdessen übersetzt."
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Links aktualisieren",
+      "description": "Ruft jetzt die neuesten Links vom eingerichteten TileMark-Server ab.",
+      "fields": {
+        "entry_id": {
+          "name": "TileMark-Eintrag",
+          "description": "Wähle ein eingerichtetes TileMark aus der Liste. Nicht nötig, wenn es nur eines gibt."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "links": {
+        "name": "Links"
+      },
+      "broken_links": {
+        "name": "Defekte Links"
+      },
+      "last_sync": {
+        "name": "Letzte Synchronisierung"
+      },
+      "server_links": {
+        "name": "Links auf dem Server"
+      },
+      "server_broken_links": {
+        "name": "Defekte Links auf dem Server"
+      },
+      "last_link_check": {
+        "name": "Letzte Link-Prüfung"
+      },
+      "last_backup": {
+        "name": "Letzte Sicherung"
+      },
+      "cloud_last_upload": {
+        "name": "Letzter Upload zu {cloud}"
+      },
+      "follows": {
+        "name": "Folgt"
+      },
+      "main_server_last_sync": {
+        "name": "Letzte Synchronisierung mit dem Hauptserver"
+      }
+    },
+    "event": {
+      "link_check": {
+        "name": "Link-Prüfung",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "finished": "Abgeschlossen"
+            }
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "backup_encryption": {
+        "name": "Verschlüsselung der Sicherungen"
+      },
+      "main_server": {
+        "name": "Hauptserver"
+      },
+      "server_reachable": {
+        "name": "Server erreichbar"
+      },
+      "follower": {
+        "name": "Follower {name}"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Aktualisieren"
+      }
+    }
+  },
+  "selector": {
+    "scan_interval": {
+      "unit_of_measurement": {
+        "minutes": "Minuten"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "Es gibt keinen TileMark-Eintrag mit der ID {entry_id}."
+    },
+    "no_entries": {
+      "message": "Es ist kein TileMark eingerichtet."
+    },
+    "several_entries": {
+      "message": "Es gibt mehrere TileMark-Einträge. Gib entry_id an, um zu wählen, welcher aktualisiert wird."
+    },
+    "refresh_not_allowed": {
+      "message": "Du darfst diesen TileMark-Eintrag nicht aktualisieren."
+    },
+    "not_loaded": {
+      "message": "Der TileMark-Eintrag ist nicht geladen."
+    },
+    "refreshed_recently": {
+      "message": "TileMark wurde gerade erst aktualisiert. Versuche es in {seconds} Sekunden erneut."
+    }
+  }
+}

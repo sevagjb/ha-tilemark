@@ -31,12 +31,12 @@ from .const import (
 from .coordinator import TileMarkCoordinator, scan_interval_minutes, sidebar_title
 from .http import (
     ICONSET_JS_PATH,
-    PANEL_JS_PATH,
     TileMarkIconsetAssetView,
     TileMarkPanelAssetView,
     TileMarkPictureView,
     TileMarkRefreshView,
     TileMarkStateView,
+    read_panel_module,
 )
 from .server_status import async_track_server_version
 from .session import async_create_tilemark_session
@@ -61,29 +61,39 @@ async def _async_handle_refresh(hass: HomeAssistant, call: ServiceCall) -> None:
     if entry_id:
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None or entry.domain != DOMAIN:
-            raise HomeAssistantError(f"No TileMark entry has id {entry_id!r}.")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="entry_not_found",
+                translation_placeholders={"entry_id": entry_id},
+            )
     else:
         entries = hass.config_entries.async_entries(DOMAIN)
         if not entries:
-            raise HomeAssistantError("No TileMark entry is configured.")
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="no_entries"
+            )
         if len(entries) > 1:
             raise HomeAssistantError(
-                "Several TileMark entries exist. Pass entry_id to choose which one to refresh."
+                translation_domain=DOMAIN, translation_key="several_entries"
             )
         entry = entries[0]
 
     if not user_may_refresh(entry, call.context.user_id):
         raise HomeAssistantError(
-            "You do not have permission to refresh this TileMark entry."
+            translation_domain=DOMAIN, translation_key="refresh_not_allowed"
         )
 
     coordinator = hass.data.get(DATA_COORDINATORS, {}).get(entry.entry_id)
     if coordinator is None:
-        raise HomeAssistantError("The TileMark entry is not loaded.")
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="not_loaded"
+        )
     retry_after = await coordinator.async_manual_refresh()
     if retry_after:
         raise HomeAssistantError(
-            f"TileMark was refreshed recently. Try again in {retry_after} seconds."
+            translation_domain=DOMAIN,
+            translation_key="refreshed_recently",
+            translation_placeholders={"seconds": str(retry_after)},
         )
 
 
@@ -91,7 +101,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register HTTP views and the refresh action shared by all entries."""
     # Reading a file from disk in the event loop triggers Home Assistant's
     # blocking-call warning. Load the static module in the executor instead.
-    panel_body = await hass.async_add_executor_job(PANEL_JS_PATH.read_bytes)
+    panel_body = await hass.async_add_executor_job(read_panel_module)
     hass.http.register_view(TileMarkPanelAssetView(panel_body))
     # The "tilemark:" icon set must be in the frontend before the sidebar
     # draws, so load it on every page rather than only inside the panel.

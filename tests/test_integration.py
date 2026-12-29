@@ -456,7 +456,15 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     asset = await client.get(PANEL_ASSET_PATH)
     assert asset.status == 200
     assert asset.content_type == "text/javascript"
-    assert "TILEMARK_ELEMENT" in await asset.text()
+    script = await asset.text()
+    assert "TILEMARK_ELEMENT" in script
+    # The translations of the page are served in front of it.
+    first_line = script.partition("\n")[0]
+    translations = json.loads(
+        first_line.removeprefix("const TILEMARK_TRANSLATIONS = ").removesuffix(";")
+    )
+    assert set(translations) == {"ar", "de", "es", "fr", "nl"}
+    assert translations["nl"]["All links"] == "Alle links"
     iconset = await client.get(ICONSET_ASSET_PATH)
     assert iconset.status == 200
     assert iconset.content_type == "text/javascript"

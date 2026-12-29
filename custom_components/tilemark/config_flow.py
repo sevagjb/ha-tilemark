@@ -446,6 +446,7 @@ class TileMarkOptionsFlow(OptionsFlowWithReload):
                             step=1,
                             mode=NumberSelectorMode.BOX,
                             unit_of_measurement="minutes",
+                            translation_key="scan_interval",
                         )
                     ),
                 }

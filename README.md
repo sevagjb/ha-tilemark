@@ -27,6 +27,8 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 - Creates diagnostic **Last sync**, **Server reachable** and **Refresh** entities, plus **Links** and **Broken links** sensors when the library is shared, and a `tilemark.refresh` action for automations.
 - Can show the **sensors of your TileMark server** on the same device, without MQTT: links and broken links of all accounts, link checks, backups, cloud storage, the main server and the followers. This needs TileMark 2.19 and a [key made for it](#with-the-sensors-of-the-server).
 - Adds a **☰ menu button** to the page header whenever Home Assistant hides its own sidebar (phones, tablets, narrow windows, or the sidebar set to always hidden), so the page can open Home Assistant's navigation drawer.
+- Speaks **English, Dutch, German, French, Spanish and Arabic**, following each person's [Home Assistant language](#language).
+- Comes back to the **same group and search** when you return to the page.
 - Uses its own monochrome **`tilemark:logo`** sidebar icon, which follows the Home Assistant theme like the built-in icons.
 - Keeps the last loaded metadata in memory and marks it as stale if the server is unavailable.
 - Has an **Open server** button so adding and editing links stays on the TileMark server.
@@ -310,9 +312,17 @@ Open the **settings gear** in the page header to choose the same options as Tile
 
 These preferences are stored in the browser under `tilemark.viewerPrefs.v1`; they apply to this Home Assistant page only and do not change the original TileMark server. On a fresh browser they start at TileMark's own defaults: Classic, Auto mode, Side panel, Medium tiles, not compact, not full width. Auto uses Home Assistant's resolved appearance, so it follows the profile setting in the Companion app too; the browser's `prefers-color-scheme` is not used. They do not use the Home Assistant theme colours because the goal is to look like TileMark itself.
 
+The page also remembers **where you were**. The selected group is kept in this browser, separately for every TileMark page; if it no longer exists, you see **All links**. The search is kept until you clear it or close the browser tab or the app, so an old search doesn't hide your links the next day.
+
 **Subfolders and group sizes** follow the original TileMark behavior. In **Side panel**, a parent group with subgroups has a chevron; subgroups start folded and the chevron remembers which parents are open. Opening the parent group shows its subgroups, and selecting a subgroup keeps its parent branch open. In **Sections**, a group's folded state is remembered too.
 
 Each group header has **XS, S, M and L** buttons. Use them to give that group its own tile size; click the lit size again to go back to inheriting the parent group's size (or the page's tile size for a main group). Hover or focus a header on a computer to reveal the choices; touch screens use the current-size button to open them. Group sizes and folded states are viewer preferences saved in this browser under `tilemark.groupState.v1.<entry-id>`, separately for each config entry. They are not sent to the TileMark server and do not sync between devices.
+
+### Language
+
+The page follows the language in each person's Home Assistant **profile**, so two people can see the same page in their own language. It has the six languages of TileMark: **English, Nederlands, Deutsch, Français, Español** and **العربية**, which is shown from right to left. Any other language shows English. Your own titles, notes and group names are never translated.
+
+The setup screens follow your profile in the same way. The names of the **sensors** follow the language of Home Assistant itself (**Settings → System → General**), as with every integration. Entities you already have keep their entity IDs. On a new installation, Home Assistant makes the IDs from the names in its own language, so they can differ from the English ones in this README.
 
 ## Limitations and notes
 
@@ -389,6 +399,8 @@ npm ci
 npm run test:js
 ```
 
+A new or changed text needs a translation in every language; the tests fail when one is missing. Use the words of TileMark's [glossary](https://github.com/sevagjb/TileMark/blob/main/docs/glossary.md#names-in-each-language).
+
 The suite covers URL and sync-response sanitization, sync key handling, `ETag`/304 refresh, config flow, reauthentication, reconfiguration, sidebar registration, owner-only and all-user access, picture proxying, stale/error states, the sensors of the server, search, group filtering, escaping and safe link URLs. The remote TileMark used in the tests is a small local stand-in that speaks sync v1; it does not replace a final check against your own server.
 
 Repository layout:
@@ -397,7 +409,8 @@ Repository layout:
 CHANGELOG.md                   version history and release notes
 custom_components/tilemark/   integration code
   frontend/tilemark-panel.js   sidebar custom element
-  translations/en.json        config-flow text
+  frontend/lang/              the page in other languages (the English text is the key)
+  strings.json, translations/ setup screens, sensor names and messages
 tests/                        pytest + node:test suites
 scripts/versioning.py         version consistency + release bump helper
 scripts/changelog.py          checks release notes exist and extracts them

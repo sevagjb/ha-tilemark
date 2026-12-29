@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+The TileMark page speaks your language, and comes back to where you were.
+
+### New
+
+- **Six languages.** English, Nederlands, Deutsch, Français, Español and العربية, with the same words as TileMark itself. The page follows the language in each person's Home Assistant profile, and Arabic is shown from right to left. Any other language shows English.
+- **The setup screens, sensor names and messages** are translated too. Sensor names follow the language of Home Assistant itself. The entities you already have keep their entity IDs.
+- **Back to the same place.** When you return to the page, the group you had open is still selected and your search is still there. The search is forgotten when you close the browser tab or the app.
+
 ## 0.5.3
 
 Fixes from a review of the whole code. The most important one: a proxy that refuses a request no longer stops the integration.

@@ -1,0 +1,183 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Conectar con TileMark",
+        "description": "Introduce la dirección de un servidor TileMark existente (2.17 o posterior) y una clave de sincronización para tu cuenta. Crea la clave en el servidor, en Tu cuenta → Sincronizar con otro TileMark. La página en Home Assistant es de solo lectura.\n\nPara obtener también los sensores del servidor (TileMark 2.19 o posterior), como las copias de seguridad, el almacenamiento en la nube y los seguidores, un administrador marca «Para la integración de Home Assistant, con los sensores de este servidor» antes de crear la clave.",
+        "data": {
+          "base_url": "Dirección del servidor TileMark",
+          "sync_key": "Clave de sincronización",
+          "allow_all_users": "Permitir que todos los usuarios de Home Assistant vean estos enlaces"
+        },
+        "data_description": {
+          "base_url": "Introduce la dirección completa del servidor, con el prefijo de ruta si un proxy inverso lo usa.",
+          "sync_key": "Empieza por tmsync_. Puede leer los enlaces, grupos, notas e imágenes propios de esta cuenta, pero no puede cambiar nada. Una clave creada para la integración de Home Assistant lee también los sensores del servidor, que todos los usuarios de Home Assistant pueden ver.",
+          "allow_all_users": "Desactivado de forma predeterminada: solo el usuario de Home Assistant que añade esta integración puede abrir la página, y no se crean los sensores «Enlaces» y «Enlaces rotos». Activado: todos los usuarios de Home Assistant pueden abrir la página y ver esas cifras."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sustituir la clave de sincronización de TileMark",
+        "description": "La clave de sincronización de {server} se rechazó o se eliminó. Crea una nueva clave de sincronización para la misma cuenta de TileMark e introdúcela aquí. ¿Usas los sensores del servidor? Entonces vuelve a marcar «Para la integración de Home Assistant, con los sensores de este servidor» al crearla.",
+        "data": {
+          "sync_key": "Nueva clave de sincronización"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigurar TileMark",
+        "description": "Puedes pasar la página a otro servidor o cuenta de TileMark, o cambiar quién puede verla.\n\nPara añadir los sensores del servidor (TileMark 2.19 o posterior), introduce una clave que un administrador haya creado con «Para la integración de Home Assistant, con los sensores de este servidor» marcado. Una clave existente no se puede cambiar.",
+        "data": {
+          "base_url": "Dirección del servidor TileMark",
+          "sync_key": "Nueva clave de sincronización (déjala vacía para conservar la actual)",
+          "allow_all_users": "Permitir que todos los usuarios de Home Assistant vean estos enlaces"
+        },
+        "data_description": {
+          "allow_all_users": "Si activas esto, también se crean los sensores «Enlaces» y «Enlaces rotos». Las entidades de Home Assistant son visibles para todos sus usuarios, salvo que tu administrador haya limitado el acceso a las entidades."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Usa una dirección http:// o https:// completa con un nombre de host, sin parámetros de consulta, fragmento ni usuario/contraseña incluidos.",
+      "invalid_auth": "TileMark rechazó esta clave de sincronización. Comprueba que sea una clave de sincronización de esta cuenta y que no se haya eliminado.",
+      "cannot_connect": "No se pudo conectar con TileMark. Comprueba la dirección, el certificado HTTPS y que Home Assistant pueda acceder al servidor. No se admiten redirecciones ni páginas de inicio de sesión de Cloudflare/Access.",
+      "blocked": "Algo delante de TileMark rechazó la solicitud, como un proxy, un cortafuegos o una página de inicio de sesión. Permite ahí que Home Assistant acceda a /api/sync sin iniciar sesión. Un servidor TileMark anterior a 2.17 también da este error.",
+      "invalid_response": "Ese servidor no devolvió una respuesta válida de TileMark 2.17 o posterior. Comprueba la dirección y la versión del servidor.",
+      "sync_unavailable": "Esta cuenta de TileMark sigue a otro TileMark, así que no se puede leer con una clave de sincronización. Usa el servidor original o una cuenta que no siga a otro TileMark.",
+      "unknown": "Error inesperado. Consulta el registro de Home Assistant para más detalles."
+    },
+    "create_entry": {
+      "no_sensors": "Tus enlaces están conectados. Esta clave no puede leer los sensores del servidor, así que no se muestran. Si los quieres, crea una nueva clave de sincronización en el servidor como administrador: primero marca «Para la integración de Home Assistant, con los sensores de este servidor» y luego pulsa «Crear clave de sincronización». Introduce esa clave con «Reconfigurar»."
+    },
+    "abort": {
+      "already_configured": "Esta cuenta de TileMark ya está configurada en Home Assistant.",
+      "reauth_successful": "Se sustituyó la clave de sincronización de TileMark.",
+      "reauth_successful_no_sensors": "Se sustituyó la clave de sincronización de TileMark. Esta clave no puede leer los sensores del servidor, así que no se muestran. Si los quieres, crea una nueva clave de sincronización en el servidor como administrador: primero marca «Para la integración de Home Assistant, con los sensores de este servidor» y luego pulsa «Crear clave de sincronización». Introduce esa clave con «Reconfigurar».",
+      "reconfigure_successful": "TileMark se actualizó.",
+      "reconfigure_successful_no_sensors": "TileMark se actualizó. Esta clave no puede leer los sensores del servidor, así que no se muestran. Si los quieres, crea una nueva clave de sincronización en el servidor como administrador: primero marca «Para la integración de Home Assistant, con los sensores de este servidor» y luego pulsa «Crear clave de sincronización». Introduce esa clave con «Reconfigurar».",
+      "wrong_account": "Esa clave de sincronización pertenece a otro servidor o cuenta de TileMark. Si es lo que quieres, o si se cambió el nombre del usuario en TileMark, introdúcela con «Reconfigurar»."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de TileMark",
+        "description": "Elige el nombre de la página de TileMark en la barra lateral y cada cuánto comprueba Home Assistant si hay cambios en tu servidor TileMark. La página abierta se actualiza sola cuando llegan datos nuevos.",
+        "data": {
+          "sidebar_title": "Nombre en la barra lateral",
+          "scan_interval_minutes": "Intervalo de comprobación"
+        },
+        "data_description": {
+          "sidebar_title": "El nombre de esta página de TileMark en la barra lateral de Home Assistant, de 50 caracteres como máximo. Déjalo vacío para usar «TileMark». No se pueden usar los nombres de las páginas propias de Home Assistant, como home o config.",
+          "scan_interval_minutes": "Minutos entre dos comprobaciones, de 1 a 1440. El valor predeterminado es 5. Los enlaces sin cambios no se vuelven a descargar."
+        }
+      }
+    },
+    "error": {
+      "sidebar_title_too_long": "Usa un nombre de 50 caracteres como máximo.",
+      "sidebar_title_reserved": "Elige otro nombre. Una de las páginas de Home Assistant usa esa palabra, y se traduciría en su lugar."
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Actualizar los enlaces",
+      "description": "Obtiene ahora los enlaces más recientes del servidor TileMark configurado.",
+      "fields": {
+        "entry_id": {
+          "name": "Entrada de TileMark",
+          "description": "Elige un TileMark configurado de la lista. Opcional si solo hay uno."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "links": {
+        "name": "Enlaces"
+      },
+      "broken_links": {
+        "name": "Enlaces rotos"
+      },
+      "last_sync": {
+        "name": "Última sincronización"
+      },
+      "server_links": {
+        "name": "Enlaces del servidor"
+      },
+      "server_broken_links": {
+        "name": "Enlaces rotos del servidor"
+      },
+      "last_link_check": {
+        "name": "Última comprobación de enlaces"
+      },
+      "last_backup": {
+        "name": "Última copia de seguridad"
+      },
+      "cloud_last_upload": {
+        "name": "Última subida a {cloud}"
+      },
+      "follows": {
+        "name": "Sigue a"
+      },
+      "main_server_last_sync": {
+        "name": "Última sincronización con el servidor principal"
+      }
+    },
+    "event": {
+      "link_check": {
+        "name": "Comprobación de enlaces",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "finished": "Terminada"
+            }
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "backup_encryption": {
+        "name": "Cifrado de las copias de seguridad"
+      },
+      "main_server": {
+        "name": "Servidor principal"
+      },
+      "server_reachable": {
+        "name": "Servidor accesible"
+      },
+      "follower": {
+        "name": "Seguidor {name}"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Actualizar"
+      }
+    }
+  },
+  "selector": {
+    "scan_interval": {
+      "unit_of_measurement": {
+        "minutes": "minutos"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "Ninguna entrada de TileMark tiene el ID {entry_id}."
+    },
+    "no_entries": {
+      "message": "No hay ningún TileMark configurado."
+    },
+    "several_entries": {
+      "message": "Hay varias entradas de TileMark. Indica entry_id para elegir cuál actualizar."
+    },
+    "refresh_not_allowed": {
+      "message": "No tienes permiso para actualizar esta entrada de TileMark."
+    },
+    "not_loaded": {
+      "message": "La entrada de TileMark no está cargada."
+    },
+    "refreshed_recently": {
+      "message": "TileMark se actualizó hace poco. Vuelve a intentarlo en {seconds} segundos."
+    }
+  }
+}
