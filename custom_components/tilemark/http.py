@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from aiohttp import web
@@ -24,7 +25,24 @@ from .coordinator import TileMarkCoordinator
 from .model import is_valid_thumbnail_name, picture_content_type
 
 PANEL_JS_PATH = Path(__file__).parent / "frontend" / "tilemark-panel.js"
+PANEL_LANG_PATH = Path(__file__).parent / "frontend" / "lang"
 ICONSET_JS_PATH = Path(__file__).parent / "frontend" / "tilemark-iconset.js"
+
+
+def read_panel_module() -> bytes:
+    """Return the page's script with its translations in front (blocking).
+
+    One file, so that the page never waits for a language and a new script
+    never runs with the texts of an older version.
+    """
+    translations = {
+        path.stem: json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(PANEL_LANG_PATH.glob("*.json"))
+    }
+    data = json.dumps(translations, ensure_ascii=False, separators=(",", ":"))
+    return (
+        f"const TILEMARK_TRANSLATIONS = {data};\n".encode() + PANEL_JS_PATH.read_bytes()
+    )
 
 
 def _entry_and_coordinator(

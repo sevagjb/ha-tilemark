@@ -142,12 +142,42 @@
       },
       "server_reachable": {
         "name": "Server reachable"
+      },
+      "follower": {
+        "name": "Follower {name}"
       }
     },
     "button": {
       "refresh": {
         "name": "Refresh"
       }
+    }
+  },
+  "selector": {
+    "scan_interval": {
+      "unit_of_measurement": {
+        "minutes": "minutes"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "No TileMark entry has the ID {entry_id}."
+    },
+    "no_entries": {
+      "message": "No TileMark entry is configured."
+    },
+    "several_entries": {
+      "message": "Several TileMark entries exist. Pass entry_id to choose which one to refresh."
+    },
+    "refresh_not_allowed": {
+      "message": "You do not have permission to refresh this TileMark entry."
+    },
+    "not_loaded": {
+      "message": "The TileMark entry is not loaded."
+    },
+    "refreshed_recently": {
+      "message": "TileMark was refreshed recently. Try again in {seconds} seconds."
     }
   }
 }

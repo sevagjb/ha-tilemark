@@ -150,6 +150,7 @@ class TileMarkStatusBinarySensor(TileMarkStatusEntity, BinarySensorEntity):
 class TileMarkFollowerSensor(TileMarkStatusEntity, BinarySensorEntity):
     """Whether what uses one of the server's sync keys still asks for changes."""
 
+    _attr_translation_key = "follower"
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
 
     def __init__(
@@ -160,7 +161,7 @@ class TileMarkFollowerSensor(TileMarkStatusEntity, BinarySensorEntity):
     ) -> None:
         super().__init__(coordinator, entry, f"follower_{follower.id}")
         self._follower_id = follower.id
-        self._attr_name = f"Follower {follower.name}"
+        self._attr_translation_placeholders = {"name": follower.name}
 
     @property
     def _follower(self) -> FollowerStatus | None:
@@ -181,5 +182,7 @@ class TileMarkFollowerSensor(TileMarkStatusEntity, BinarySensorEntity):
     def _handle_coordinator_update(self) -> None:
         """Take over a new name of the sync key, and write the state."""
         if (follower := self._follower) is not None:
-            self._attr_name = f"Follower {follower.name}"
+            self._attr_translation_placeholders = {"name": follower.name}
+            # Home Assistant caches the name made from these placeholders.
+            self.__dict__.pop("name", None)
         super()._handle_coordinator_update()

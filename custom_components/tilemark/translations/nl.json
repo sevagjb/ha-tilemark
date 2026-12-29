@@ -1,0 +1,183 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Verbinden met TileMark",
+        "description": "Vul het adres van een bestaande TileMark-server (2.17 of nieuwer) in en een synchronisatiesleutel voor je account. Maak de sleutel op de server onder Je account → Synchroniseren met een andere TileMark. Op de pagina in Home Assistant kun je alleen kijken.\n\nWil je ook de sensoren van de server (TileMark 2.19 of nieuwer), zoals back-ups, cloudopslag en volgers? Dan vinkt een beheerder “Voor de Home Assistant-integratie, met de sensoren van deze server” aan voordat de sleutel wordt gemaakt.",
+        "data": {
+          "base_url": "Adres van de TileMark-server",
+          "sync_key": "Synchronisatiesleutel",
+          "allow_all_users": "Alle Home Assistant-gebruikers mogen deze links bekijken"
+        },
+        "data_description": {
+          "base_url": "Vul het volledige adres van de server in, met het pad erbij als een reverse proxy dat gebruikt.",
+          "sync_key": "Begint met tmsync_. De sleutel kan de eigen links, groepen, notities en afbeeldingen van dit account lezen, maar niets wijzigen. Een sleutel voor de Home Assistant-integratie leest ook de sensoren van de server, en die zijn zichtbaar voor elke Home Assistant-gebruiker.",
+          "allow_all_users": "Staat standaard uit: alleen de Home Assistant-gebruiker die deze integratie toevoegt, kan de pagina openen, en de sensoren Links en Kapotte links worden niet gemaakt. Aan: elke Home Assistant-gebruiker kan de pagina openen en die aantallen zien."
+        }
+      },
+      "reauth_confirm": {
+        "title": "De synchronisatiesleutel van TileMark vervangen",
+        "description": "De synchronisatiesleutel voor {server} is geweigerd of verwijderd. Maak een nieuwe synchronisatiesleutel voor hetzelfde TileMark-account en vul die hier in. Gebruik je de sensoren van de server? Vink dan bij het maken weer “Voor de Home Assistant-integratie, met de sensoren van deze server” aan.",
+        "data": {
+          "sync_key": "Nieuwe synchronisatiesleutel"
+        }
+      },
+      "reconfigure": {
+        "title": "TileMark herconfigureren",
+        "description": "Je kunt de pagina naar een andere TileMark-server of een ander account verplaatsen, of wijzigen wie hem mag bekijken.\n\nWil je de sensoren van de server toevoegen (TileMark 2.19 of nieuwer)? Vul dan een sleutel in die een beheerder heeft gemaakt met “Voor de Home Assistant-integratie, met de sensoren van deze server” aangevinkt. Een bestaande sleutel kan niet worden gewijzigd.",
+        "data": {
+          "base_url": "Adres van de TileMark-server",
+          "sync_key": "Nieuwe synchronisatiesleutel (leeg laten om de huidige te houden)",
+          "allow_all_users": "Alle Home Assistant-gebruikers mogen deze links bekijken"
+        },
+        "data_description": {
+          "allow_all_users": "Als je dit aanzet, worden ook de sensoren Links en Kapotte links gemaakt. Entiteiten van Home Assistant zijn zichtbaar voor alle Home Assistant-gebruikers, tenzij je beheerder de toegang tot entiteiten heeft beperkt."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Gebruik een volledig http://- of https://-adres met een hostnaam, zonder zoekparameters, fragment of gebruikersnaam/wachtwoord erin.",
+      "invalid_auth": "TileMark weigert deze synchronisatiesleutel. Controleer of het een synchronisatiesleutel voor dit account is en of hij niet is verwijderd.",
+      "cannot_connect": "Kan geen verbinding maken met TileMark. Controleer het adres, het HTTPS-certificaat en of Home Assistant de server kan bereiken. Omleidingen en aanmeldpagina's van Cloudflare/Access worden niet ondersteund.",
+      "blocked": "Iets vóór TileMark weigerde het verzoek, zoals een proxy, een firewall of een aanmeldpagina. Zorg dat Home Assistant daar zonder aanmelden bij /api/sync kan. Een TileMark-server ouder dan 2.17 geeft deze fout ook.",
+      "invalid_response": "Die server gaf geen geldig antwoord van TileMark 2.17 of nieuwer. Controleer het adres en de versie van de server.",
+      "sync_unavailable": "Dit TileMark-account volgt een andere TileMark en kan daarom niet met een synchronisatiesleutel worden gelezen. Gebruik de oorspronkelijke server, of een account dat geen andere TileMark volgt.",
+      "unknown": "Onverwachte fout. Bekijk het logboek van Home Assistant voor meer informatie."
+    },
+    "create_entry": {
+      "no_sensors": "Je links zijn verbonden. Deze sleutel kan de sensoren van de server niet lezen, dus die worden niet getoond. Wil je ze wel? Maak dan als beheerder een nieuwe synchronisatiesleutel op de server: vink eerst “Voor de Home Assistant-integratie, met de sensoren van deze server” aan en klik daarna op Synchronisatiesleutel maken. Vul die sleutel in met Herconfigureer."
+    },
+    "abort": {
+      "already_configured": "Dit TileMark-account is al ingesteld in Home Assistant.",
+      "reauth_successful": "De synchronisatiesleutel van TileMark is vervangen.",
+      "reauth_successful_no_sensors": "De synchronisatiesleutel van TileMark is vervangen. Deze sleutel kan de sensoren van de server niet lezen, dus die worden niet getoond. Wil je ze wel? Maak dan als beheerder een nieuwe synchronisatiesleutel op de server: vink eerst “Voor de Home Assistant-integratie, met de sensoren van deze server” aan en klik daarna op Synchronisatiesleutel maken. Vul die sleutel in met Herconfigureer.",
+      "reconfigure_successful": "TileMark is bijgewerkt.",
+      "reconfigure_successful_no_sensors": "TileMark is bijgewerkt. Deze sleutel kan de sensoren van de server niet lezen, dus die worden niet getoond. Wil je ze wel? Maak dan als beheerder een nieuwe synchronisatiesleutel op de server: vink eerst “Voor de Home Assistant-integratie, met de sensoren van deze server” aan en klik daarna op Synchronisatiesleutel maken. Vul die sleutel in met Herconfigureer.",
+      "wrong_account": "Die synchronisatiesleutel hoort bij een andere TileMark-server of een ander account. Is dat de bedoeling, of is de gebruiker in TileMark hernoemd? Vul hem dan in met Herconfigureer."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opties voor TileMark",
+        "description": "Kies de naam van de TileMark-pagina in de zijbalk en hoe vaak Home Assistant je TileMark-server op wijzigingen controleert. De geopende pagina werkt zichzelf bij als er nieuwe gegevens zijn.",
+        "data": {
+          "sidebar_title": "Naam in de zijbalk",
+          "scan_interval_minutes": "Controle-interval"
+        },
+        "data_description": {
+          "sidebar_title": "De naam van deze TileMark-pagina in de zijbalk van Home Assistant, hoogstens 50 tekens. Laat het veld leeg voor “TileMark”. Namen die Home Assistant voor eigen pagina's gebruikt, zoals home of config, kunnen niet.",
+          "scan_interval_minutes": "Het aantal minuten tussen twee controles, van 1 tot 1440. Standaard is dat 5. Als er niets is gewijzigd, worden de links niet opnieuw gedownload."
+        }
+      }
+    },
+    "error": {
+      "sidebar_title_too_long": "Gebruik een naam van hoogstens 50 tekens.",
+      "sidebar_title_reserved": "Kies een andere naam. Een eigen pagina van Home Assistant gebruikt dit woord, en het zou in plaats daarvan worden vertaald."
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Links vernieuwen",
+      "description": "Haalt nu de nieuwste links op van de ingestelde TileMark-server.",
+      "fields": {
+        "entry_id": {
+          "name": "TileMark-vermelding",
+          "description": "Kies een ingestelde TileMark uit de lijst. Niet nodig als er maar één is."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "links": {
+        "name": "Links"
+      },
+      "broken_links": {
+        "name": "Kapotte links"
+      },
+      "last_sync": {
+        "name": "Laatste synchronisatie"
+      },
+      "server_links": {
+        "name": "Links op de server"
+      },
+      "server_broken_links": {
+        "name": "Kapotte links op de server"
+      },
+      "last_link_check": {
+        "name": "Laatste linkcontrole"
+      },
+      "last_backup": {
+        "name": "Laatste back-up"
+      },
+      "cloud_last_upload": {
+        "name": "Laatste upload naar {cloud}"
+      },
+      "follows": {
+        "name": "Volgt"
+      },
+      "main_server_last_sync": {
+        "name": "Laatste synchronisatie met hoofdserver"
+      }
+    },
+    "event": {
+      "link_check": {
+        "name": "Linkcontrole",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "finished": "Klaar"
+            }
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "backup_encryption": {
+        "name": "Versleuteling van back-ups"
+      },
+      "main_server": {
+        "name": "Hoofdserver"
+      },
+      "server_reachable": {
+        "name": "Server bereikbaar"
+      },
+      "follower": {
+        "name": "Volger {name}"
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Vernieuwen"
+      }
+    }
+  },
+  "selector": {
+    "scan_interval": {
+      "unit_of_measurement": {
+        "minutes": "minuten"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "Er is geen TileMark-vermelding met de ID {entry_id}."
+    },
+    "no_entries": {
+      "message": "Er is geen TileMark ingesteld."
+    },
+    "several_entries": {
+      "message": "Er zijn meerdere TileMark-vermeldingen. Geef entry_id op om te kiezen welke je wilt vernieuwen."
+    },
+    "refresh_not_allowed": {
+      "message": "Je mag deze TileMark-vermelding niet vernieuwen."
+    },
+    "not_loaded": {
+      "message": "De TileMark-vermelding is niet geladen."
+    },
+    "refreshed_recently": {
+      "message": "TileMark is net al vernieuwd. Probeer het over {seconds} seconden opnieuw."
+    }
+  }
+}

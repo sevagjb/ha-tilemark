@@ -10,6 +10,12 @@ const COMPONENT = fs.readFileSync(
   path.join(HERE, "..", "custom_components", "tilemark", "frontend", "tilemark-panel.js"),
   "utf8",
 );
+const LANG_DIR = path.join(HERE, "..", "custom_components", "tilemark", "frontend", "lang");
+const TRANSLATIONS = Object.fromEntries(
+  fs.readdirSync(LANG_DIR).map((file) => [path.parse(file).name, JSON.parse(fs.readFileSync(path.join(LANG_DIR, file), "utf8"))]),
+);
+// What the integration serves: the translations in front of the script.
+const MODULE = `const TILEMARK_TRANSLATIONS = ${JSON.stringify(TRANSLATIONS)};\n${COMPONENT}`;
 const ENTRY_ID = "entry-123";
 const SYNC_KEY = "tmsync_must-not-appear-in-browser";
 
@@ -112,7 +118,7 @@ function createEnvironment(responder, { dark = false } = {}) {
     objectUrls.delete(url);
   };
 
-  window.eval(COMPONENT);
+  window.eval(MODULE);
 
   const calls = [];
   const hass = {
@@ -862,4 +868,161 @@ test("a subgroup shows how many links it has, also when only a part is drawn", a
   assert.equal(cards(element).length, 120);
   assert.equal(element.shadowRoot.querySelector(".sub-head .n").textContent, "150");
   element.remove();
+});
+
+function setLanguage(env, element, language) {
+  env.hass.language = language;
+  env.hass.locale = { language };
+  element.hass = env.hass;
+}
+
+function typeSearch(env, element, text) {
+  const search = element.shadowRoot.getElementById("search");
+  search.value = text;
+  search.dispatchEvent(new env.window.Event("input", { bubbles: true }));
+}
+
+test("the page follows the Home Assistant language, and other languages show English", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  const byId = (id) => element.shadowRoot.getElementById(id);
+
+  setLanguage(env, element, "nl");
+  assert.equal(byId("page").lang, "nl");
+  assert.equal(byId("page").dir, "ltr");
+  assert.deepEqual(sidebarLabels(element), [
+    "Home", "Recipes", "Work", "Zonder groep", "Kapotte links", "Favorieten", "Alle links",
+  ]);
+  assert.equal(byId("ptitleCount").textContent, "4 links");
+  assert.equal(byId("search").placeholder, "Zoek in links, notities en sites");
+  assert.equal(byId("subtitle").textContent, "Alleen lezen · @Ada");
+  assert.equal(byId("refreshBtn").title, "Vernieuwen vanaf je TileMark-server");
+  assert.equal(byId("compactToggle").parentElement.textContent, " Compact");
+  assert.match(byId("panelSummary").textContent, /^Bijgewerkt: /);
+
+  // A regional variant uses its language, and one result has its own form.
+  setLanguage(env, element, "de-CH");
+  typeSearch(env, element, "soup");
+  assert.match(byId("panelSummary").textContent, /^1 Ergebnis für „soup“ · /);
+  assert.equal(byId("ptitleCount").textContent, "1 Link");
+
+  for (const language of ["it", "constructor"]) {
+    setLanguage(env, element, language);
+    assert.equal(byId("page").lang, "en");
+    assert.match(byId("panelSummary").textContent, /^1 result for “soup” · /);
+    assert.equal(byId("search").placeholder, "Search links, notes and sites");
+  }
+  element.remove();
+});
+
+test("Arabic is right to left, with its plural forms and names in their own direction", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  setLanguage(env, element, "ar");
+  const byId = (id) => element.shadowRoot.getElementById(id);
+  assert.equal(byId("page").dir, "rtl");
+  assert.equal(byId("ptitleCount").textContent, "4 روابط");
+  clickSidebar(element, "1");
+  assert.equal(byId("ptitleCount").textContent, "رابطان");
+  assert.equal(byId("subtitle").textContent, "للقراءة فقط · \u2068@Ada\u2069");
+  element.remove();
+});
+
+test("an error message changes language with the page", async () => {
+  const env = createEnvironment(defaultResponder({ stateError: 403 }));
+  const element = addPanel(env);
+  await flush();
+  const state = () => element.shadowRoot.getElementById("state").textContent;
+  assert.match(state(), /This page is private/);
+  setLanguage(env, element, "fr");
+  assert.match(state(), /Cette page est privée/);
+  assert.match(state(), /Réessayer/);
+  element.remove();
+});
+
+test("every text of the page is translated in every language, with the same placeholders", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = env.window.document.createElement("tilemark-panel");
+  const untranslated = ["TileMark", "XS", "S", "M", "L", "×", "/"];
+  const used = new Set(element._staticTexts.map((item) => item.text).filter((text) => !untranslated.includes(text)));
+  for (const match of COMPONENT.matchAll(/_t\(\s*"([^"]+)"/g)) used.add(match[1]);
+  assert.equal([...COMPONENT.matchAll(/this\._t\(/g)].length, [...COMPONENT.matchAll(/this\._t\(\s*"/g)].length + 2);
+
+  const placeholders = (text) => [...text.matchAll(/\{\w+\}/g)].map((match) => match[0]).sort();
+  assert.deepEqual(Object.keys(TRANSLATIONS).sort(), ["ar", "de", "es", "fr", "nl"]);
+  for (const [language, texts] of Object.entries(TRANSLATIONS)) {
+    assert.deepEqual(Object.keys(texts).sort(), [...used].sort(), language);
+    for (const [text, translated] of Object.entries(texts)) {
+      const forms = typeof translated === "string" ? { other: translated } : translated;
+      assert.ok(forms.other, `${language}: ${text}`);
+      for (const [form, value] of Object.entries(forms)) {
+        // "one link" and "two links" may leave out the number.
+        const expected = placeholders(text).filter(
+          (name) => name !== "{n}" || !["one", "two"].includes(form) || value.includes("{n}"),
+        );
+        assert.deepEqual(placeholders(value), expected, `${language}: ${text} (${form})`);
+      }
+    }
+  }
+});
+
+test("returns to the selected group and the search", async () => {
+  const env = createEnvironment(defaultResponder());
+  const first = addPanel(env);
+  await flush();
+  clickSidebar(first, "2");
+  typeSearch(env, first, "soup");
+  first.remove();
+
+  const second = addPanel(env);
+  await flush();
+  assert.equal(second.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
+  assert.equal(second.shadowRoot.getElementById("search").value, "soup");
+  assert.deepEqual(cardTitles(second), ["Soup"]);
+  assert.equal(sidebarItem(second, "2").getAttribute("aria-current"), "page");
+  typeSearch(env, second, "");
+  second.remove();
+
+  // The group is kept in this browser; the search only until the tab is closed.
+  const third = addPanel(env);
+  await flush();
+  assert.equal(third.shadowRoot.getElementById("search").value, "");
+  assert.equal(third.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
+  typeSearch(env, third, "soup");
+  assert.equal(Object.keys(env.window.localStorage).some((key) => env.window.localStorage.getItem(key).includes("soup")), false);
+
+  // Another TileMark page starts with its own group and search.
+  third.panel = { config: { entry_id: "another-entry" } };
+  await flush();
+  assert.equal(third.shadowRoot.getElementById("search").value, "");
+  assert.equal(third.shadowRoot.getElementById("ptitleName").textContent, "All links");
+  third.panel = { config: { entry_id: ENTRY_ID } };
+  await flush();
+  assert.equal(third.shadowRoot.getElementById("search").value, "soup");
+  third.remove();
+});
+
+test("a deleted group or an emptied list comes back as All links", async () => {
+  const options = {};
+  const env = createEnvironment(defaultResponder(options));
+  for (const view of ["3", "broken"]) {
+    options.data = snapshot();
+    const before = addPanel(env);
+    await flush();
+    clickSidebar(before, view);
+    before.remove();
+
+    const data = snapshot();
+    options.data = {
+      ...data,
+      groups: data.groups.filter((group) => group.id !== 3),
+      links: data.links.filter((link) => link.group_id !== 3 && !link.broken),
+    };
+    const after = addPanel(env);
+    await flush();
+    assert.equal(after.shadowRoot.getElementById("ptitleName").textContent, "All links", view);
+    after.remove();
+  }
 });

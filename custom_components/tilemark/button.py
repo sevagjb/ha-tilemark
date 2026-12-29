@@ -10,7 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .access import user_may_refresh
-from .const import DATA_COORDINATORS
+from .const import DATA_COORDINATORS, DOMAIN
 from .coordinator import TileMarkCoordinator
 from .entity import TileMarkEntity
 
@@ -46,10 +46,12 @@ class TileMarkRefreshButton(TileMarkEntity, ButtonEntity):
         context = self._context
         if context is not None and not user_may_refresh(self._entry, context.user_id):
             raise HomeAssistantError(
-                "You do not have permission to refresh this TileMark entry."
+                translation_domain=DOMAIN, translation_key="refresh_not_allowed"
             )
         remaining = await self.coordinator.async_manual_refresh()
         if remaining:
             raise HomeAssistantError(
-                f"TileMark was refreshed recently. Try again in {remaining} seconds."
+                translation_domain=DOMAIN,
+                translation_key="refreshed_recently",
+                translation_placeholders={"seconds": str(remaining)},
             )
