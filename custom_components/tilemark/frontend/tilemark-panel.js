@@ -810,6 +810,7 @@ class TileMarkPanel extends HTMLElement {
 
   disconnectedCallback() {
     this._wasDisconnected = true;
+    this._chosenView = null;
     window.removeEventListener("keydown", this._onKeydown);
     this.ownerDocument.removeEventListener("visibilitychange", this._onVisibilityChange);
     this._stopAutoUpdate();
@@ -984,11 +985,15 @@ class TileMarkPanel extends HTMLElement {
     const before = JSON.stringify(this._groupState());
     const view = this._groupFilter;
     this._setGroupState(raw);
-    if (first) this._restoringView = true;
+    // A group chosen on the dashboard goes before the saved one.
+    const chosen = first ? this._chosenView : null;
+    if (chosen) this._groupFilter = chosen;
+    else if (first) this._restoringView = true;
     else this._groupFilter = view;
     if (!this._data) return;
     this._checkView();
     if (JSON.stringify(this._groupState()) === before) return;
+    if (chosen) this._saveGroupState();
     const moved = this._groupFilter !== view;
     if (moved) this._limit = PAGE_SIZE;
     this._withPreservedView(() => this._renderLibrary());
@@ -1250,8 +1255,38 @@ class TileMarkPanel extends HTMLElement {
     if (!this._requested) {
       this._requested = true;
       this._loadSearch();
+      this._takeRequestedView();
       this._load(false);
+    } else if (this._data) {
+      this._takeRequestedView();
+      this._openRequestedView();
     }
+  }
+
+  // The dashboard card links to its own group with "?view=". The address goes back
+  // to the normal one, so that a reload later does not return to that group.
+  _takeRequestedView() {
+    const params = new URLSearchParams(window.location.search);
+    const view = params.get("view");
+    if (view === null) return;
+    params.delete("view");
+    const query = params.toString();
+    window.history.replaceState(window.history.state, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
+    if (!/^(?:\d+|favorites)$/.test(view)) return;
+    this._requestedView = view;
+    // An old search would hide links of the group.
+    this._query = "";
+    this._search.value = "";
+    this._saveSearch();
+  }
+
+  _openRequestedView() {
+    const view = this._requestedView;
+    this._requestedView = null;
+    if (!view || (view !== "favorites" && !this._groupsById.has(Number(view)))) return;
+    this._chosenView = view;
+    this._selectView(view);
+    this._showSelectedView();
   }
 
   async _request(path, options) {
@@ -1317,6 +1352,7 @@ class TileMarkPanel extends HTMLElement {
       this._renderLibrary();
       this._restoreView(view);
       if (firstLoad) this._showSelectedView();
+      this._openRequestedView();
       this._startAutoUpdate();
     } catch (error) {
       if (entryId !== this._entryId) return;

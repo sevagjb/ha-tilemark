@@ -27,6 +27,7 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 - Creates diagnostic **Last sync**, **Server reachable** and **Refresh** entities, plus **Links** and **Broken links** sensors when the library is shared, and a `tilemark.refresh` action for automations.
 - Can show the **sensors of your TileMark server** on the same device, without MQTT: links and broken links of all accounts, link checks, backups, cloud storage, the main server and the followers. This needs TileMark 2.19 and a [key made for it](#with-the-sensors-of-the-server).
 - Adds a **☰ menu button** to the page header whenever Home Assistant hides its own sidebar (phones, tablets, narrow windows, or the sidebar set to always hidden), so the page can open Home Assistant's navigation drawer.
+- Adds a **[dashboard card](#dashboard-card)** with your favourites or one group, as icons, a list or pictures.
 - Speaks **English, Dutch, German, French, Spanish and Arabic**, following each person's [Home Assistant language](#language).
 - Comes back to the **same group and search** when you return to the page.
 - Uses its own monochrome **`tilemark:logo`** sidebar icon, which follows the Home Assistant theme like the built-in icons.
@@ -125,6 +126,41 @@ If TileMark says that the key is not valid, Home Assistant starts a **reauthenti
 A **401 or 403 from something in front of TileMark**, such as a proxy, a firewall or a sign-in page, is not about the key. The page is then marked stale, the log says that the request was refused but not by TileMark, and the integration keeps trying at every check.
 
 This is only about a key that TileMark doesn't accept at all. A valid key that can't read the sensors of the server never starts it.
+
+## Dashboard card
+
+![The three looks of the card: icons, list and pictures](docs/dashboard-card.png)
+
+The card comes with the integration, so there is nothing else to install. After updating, restart Home Assistant and reload the browser once. Then edit a dashboard, choose **Add card** and search for **TileMark**.
+
+| Setting | What it does |
+| --- | --- |
+| **Library** | Which TileMark page to use. Only there when you have more than one |
+| **Show** | **Favourites**, or **One group** that you choose |
+| **Include subgroups** | Also show the links of the group's subgroups. On by default |
+| **Look** | **Icons** (the most links in the least space), **List** (full names and addresses) or **Pictures** |
+| **Title** | Your own title instead of "Favourites" or the group's name |
+| **Links to show at most** | Empty means 7 icons, 5 rows or 4 pictures. The highest is 50 |
+
+- A link opens the site in a new tab. The title and **more** open the same group on the TileMark page.
+- The links are in the same order as on the TileMark page, and a visible card picks up changes within about 15 seconds of Home Assistant getting them.
+- The card uses the colours of your Home Assistant theme, and the language of your profile.
+- When TileMark can't be reached, the card keeps the last links and says from when they are.
+- The card follows [who can see the library](#who-can-see-it). On a shared dashboard, other users see "This library is private" unless you allow all users.
+
+In YAML:
+
+```yaml
+type: custom:tilemark-card
+show: group        # or favourites
+group: 12          # the group's number; choosing it in the settings fills it in
+subgroups: true
+look: list         # icons, list or pictures
+title: Home lab
+limit: 5
+```
+
+With more than one TileMark page, `library` is the entry ID of the one to use. The settings fill that in too.
 
 ## Entities, refresh action and automations
 
@@ -273,7 +309,9 @@ Home Assistant custom integration
   /api/tilemark/state/<entry>     (HA user auth + owner check)
   /api/tilemark/refresh/<entry>   (HA user auth + owner check, POST)
   /api/tilemark/picture/<entry>/<name>
+  /api/tilemark/card/<entry>      (HA user auth + owner check, only the links of one card)
   /tilemark_static/tilemark-panel.js (public static module, no secrets)
+  /tilemark_static/tilemark-card.js  (the same, loaded on every Home Assistant page)
           ▲
           │  signed-in Home Assistant user (hass.fetchWithAuth)
 TileMark custom sidebar page
@@ -334,7 +372,6 @@ The setup screens follow your profile in the same way. The names of the **sensor
 - **Refresh limit.** The page button, the Refresh button entity and the `tilemark.refresh` action share the 30-second limit per config entry. Automatic polling is not rate-limited by it.
 - **Pictures** are fetched on demand for cards near the viewport, at most four at a time. They are held as per-tab blob URLs and are released a minute after you leave the page. If a picture fails, the card shows a coloured initial instead.
 - **Large libraries.** The page renders 120 cards at a time and loads more on demand. The integration accepts up to 100 MiB of sync metadata, the same as TileMark itself, 5,000 groups and 50,000 links.
-- **English UI.** The configuration text and sidebar page are currently English only. TileMark content in any language is displayed as supplied by the server.
 - **Both can coexist.** Installing this integration does not install, update, disable or remove the TileMark app or server. You may see both sidebar items; use the one you prefer and remove the other separately if you no longer want it. Removing this integration removes its page and config entry; it never deletes data on the TileMark server.
 - **Backups.** As with other integration credentials, your Home Assistant backups contain the config entry and therefore the sync key. Protect and encrypt Home Assistant backups accordingly. Revoke the key on the server if a backup is exposed.
 
@@ -396,7 +433,7 @@ ruff check custom_components tests
 ruff format --check custom_components tests
 pytest -q
 
-# Sidebar JavaScript tests: jsdom, no browser needed
+# Sidebar page and card JavaScript tests: jsdom, no browser needed
 npm ci
 npm run test:js
 ```
@@ -412,6 +449,8 @@ CHANGELOG.md                   version history and release notes
 custom_components/tilemark/   integration code
   frontend/tilemark-panel.js   sidebar custom element
   frontend/lang/              the page in other languages (the English text is the key)
+  frontend/tilemark-card.js    dashboard card and its settings
+  frontend/card-lang/         the card in other languages
   strings.json, translations/ setup screens, sensor names and messages
 tests/                        pytest + node:test suites
 scripts/versioning.py         version consistency + release bump helper

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.0
+
+Your TileMark links on your own dashboards.
+
+### New
+
+- **A dashboard card**, included in this integration. Edit a dashboard, choose **Add card** and search for **TileMark**. It shows your favourites or one group, with or without its subgroups.
+- **Three looks:** icons, a list with addresses, or pictures. You choose one for each card, and also its title and how many links it shows.
+- **From the card to the page.** The title of the card and **more** open the TileMark page at the same group.
+
+### Good to know
+
+- Reload the browser once after the restart, or use **Reset frontend cache** in the Companion app, so that Home Assistant finds the card.
+- The card follows the sharing setting of the library. If only you may see it, other people see a short message on a shared dashboard.
+
 ## 0.7.0
 
 Your settings of the TileMark page belong to you, not to the browser.

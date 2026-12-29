@@ -17,6 +17,7 @@ from .access import user_may_refresh
 from .api import TileMarkClient
 from .const import (
     ATTR_ENTRY_ID,
+    CARD_ASSET_PATH,
     CONF_API_KEY,
     CONF_BASE_URL,
     DATA_COORDINATORS,
@@ -31,11 +32,14 @@ from .const import (
 from .coordinator import TileMarkCoordinator, scan_interval_minutes, sidebar_title
 from .http import (
     ICONSET_JS_PATH,
+    TileMarkCardAssetView,
+    TileMarkCardView,
     TileMarkIconsetAssetView,
     TileMarkPanelAssetView,
     TileMarkPictureView,
     TileMarkRefreshView,
     TileMarkStateView,
+    read_card_module,
     read_panel_module,
 )
 from .server_status import async_track_server_version
@@ -108,7 +112,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     iconset_body = await hass.async_add_executor_job(ICONSET_JS_PATH.read_bytes)
     hass.http.register_view(TileMarkIconsetAssetView(iconset_body))
     frontend.add_extra_js_url(hass, ICONSET_ASSET_PATH)
+    # Also on every page: a dashboard must know the card before it draws it.
+    card_body = await hass.async_add_executor_job(read_card_module)
+    hass.http.register_view(TileMarkCardAssetView(card_body))
+    frontend.add_extra_js_url(hass, CARD_ASSET_PATH)
     hass.http.register_view(TileMarkStateView())
+    hass.http.register_view(TileMarkCardView())
     hass.http.register_view(TileMarkRefreshView())
     hass.http.register_view(TileMarkPictureView())
     hass.services.async_register(
