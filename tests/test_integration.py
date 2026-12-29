@@ -1357,3 +1357,37 @@ async def test_reconfigure_keeps_the_key_and_takes_over_from_a_deleted_owner(
     assert entry.data[CONF_OWNER_USER_ID] == hass_admin_user.id
     page = await client.get(f"/api/tilemark/state/{entry.entry_id}")
     assert page.status == 200
+
+
+async def test_home_assistant_keeps_the_settings_of_the_page_for_each_user(
+    hass: HomeAssistant,
+    remote_tilemark: RemoteTileMark,
+    hass_admin_user: Any,
+    hass_ws_client: Any,
+    hass_read_only_access_token: str,
+) -> None:
+    """The page relies on these two commands of Home Assistant's frontend."""
+    await _create_entry(hass, remote_tilemark, hass_admin_user.id)
+    phone = await hass_ws_client(hass)
+    computer = await hass_ws_client(hass)
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+
+    async def subscribe(client: Any) -> Any:
+        await client.send_json_auto_id(
+            {"type": "frontend/subscribe_user_data", "key": "tilemark_settings"}
+        )
+        messages = [await client.receive_json(), await client.receive_json()]
+        return next(m["event"]["value"] for m in messages if m["type"] == "event")
+
+    assert await subscribe(computer) is None
+    settings = {"style": "workshop", "compact": True}
+    await phone.send_json_auto_id(
+        {
+            "type": "frontend/set_user_data",
+            "key": "tilemark_settings",
+            "value": settings,
+        }
+    )
+    assert (await phone.receive_json())["success"]
+    assert (await computer.receive_json())["event"]["value"] == settings
+    assert await subscribe(other) is None

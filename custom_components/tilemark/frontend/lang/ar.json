@@ -19,7 +19,7 @@
   "Large": "كبير",
   "Compact spacing": "مضغوط",
   "Full width": "العرض الكامل",
-  "Auto follows Home Assistant's light and dark mode. Appearance preferences are saved in this browser only; they do not change your TileMark server or the original TileMark page. A group can also have its own tile size: use XS, S, M or L in its header. Click the lit size again to inherit its parent group's size (or the page size for a main group).": "يتبع «تلقائي» الوضع الفاتح والداكن في Home Assistant. تُحفظ هذه الخيارات في هذا المتصفح فقط، ولا تغيّر شيئًا على خادم TileMark. يمكن أن يكون للمجموعة أيضًا حجم بطاقات خاص بها: استخدم XS أو S أو M أو L في رأس المجموعة. انقر على الحجم المميَّز مرة أخرى للعودة إلى حجم المجموعة الأصلية (أو حجم الصفحة للمجموعة الرئيسية).",
+  "Auto follows Home Assistant's light and dark mode. Your choices are saved for your Home Assistant user, so they are the same on all your devices; they do not change your TileMark server or the original TileMark page. A group can also have its own tile size: use XS, S, M or L in its header. Click the lit size again to inherit its parent group's size (or the page size for a main group).": "يتبع «تلقائي» الوضع الفاتح والداكن في Home Assistant. تُحفظ خياراتك لمستخدمك في Home Assistant، فتكون نفسها على جميع أجهزتك، ولا تغيّر شيئًا على خادم TileMark. يمكن أن يكون للمجموعة أيضًا حجم بطاقات خاص بها: استخدم XS أو S أو M أو L في رأس المجموعة. انقر على الحجم المميَّز مرة أخرى للعودة إلى حجم المجموعة الأصلية (أو حجم الصفحة للمجموعة الرئيسية).",
   "Open Home Assistant navigation menu": "فتح قائمة Home Assistant",
   "Read-only view": "للقراءة فقط",
   "Search links": "البحث في الروابط",
