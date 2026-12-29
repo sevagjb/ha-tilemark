@@ -29,7 +29,8 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 - Adds a **☰ menu button** to the page header whenever Home Assistant hides its own sidebar (phones, tablets, narrow windows, or the sidebar set to always hidden), so the page can open Home Assistant's navigation drawer.
 - Adds a **[dashboard card](#dashboard-card)** with your favourites or one group, as icons, a list or pictures.
 - Speaks **English, Dutch, German, French, Spanish and Arabic**, following each person's [Home Assistant language](#language).
-- Comes back to the **same group and search** when you return to the page.
+- Starts on a **clean page with the logo**, as TileMark itself. Click a group to open it, and click it again to close it.
+- Comes back **as you left it**: the same group open or everything closed, and the same search.
 - Uses its own monochrome **`tilemark:logo`** sidebar icon, which follows the Home Assistant theme like the built-in icons.
 - Keeps the last loaded metadata in memory and marks it as stale if the server is unavailable.
 - Has an **Open server** button so adding and editing links stays on the TileMark server.
@@ -343,14 +344,16 @@ Open the **settings gear** in the page header to choose the same options as Tile
 | --- | --- |
 | **Style** | **Classic** — cool blue/grey, the original default. **Workshop** — cream and warm charcoal, orange buttons, teal selection |
 | **Mode** | **Auto** (follows Home Assistant's light/dark mode), **Light**, or **Dark** |
-| **Layout** | **Side panel** — the original default, with foldable subgroups on the left, slim link rows and subgroup blocks. **Sections** — groups as collapsible sections with picture-card grids |
+| **Layout** | **Side panel** — the original default, with a clean start page, foldable subgroups on the left, slim link rows and subgroup blocks. **Sections** — groups as collapsible sections with picture-card grids |
 | **Tile size** | **XS** — TileMark's slim list rows or dense icon tiles. **S / M / L** — progressively larger picture cards. The default is **M**. This is the fallback for groups without their own size |
 | **Compact spacing** | Less space around cards and rows without shrinking the text |
 | **Full width** | Use the whole Home Assistant width instead of the centred 1500 px page |
 
 Home Assistant keeps these preferences **for each of its users**. They are the same on your phone, tablet and computer, and someone else who signs in to Home Assistant has their own, also on the same tablet. A change shows at once on your other devices where the page is open. They apply to the TileMark pages in Home Assistant only and do not change the original TileMark server. For a new user they start at TileMark's own defaults: Classic, Auto mode, Side panel, Medium tiles, not compact, not full width. Auto uses Home Assistant's resolved appearance, so it follows the profile setting in the Companion app too; the browser's `prefers-color-scheme` is not used. They do not use the Home Assistant theme colours because the goal is to look like TileMark itself.
 
-The page also remembers **where you were**. The selected group is kept for your Home Assistant user, separately for every TileMark page, so you can continue on another device; if it no longer exists, you see **All links**. A page that is already open stays on its own group. The search stays in the browser tab. It is kept until you clear it or close the browser tab or the app, so an old search doesn't hide your links the next day.
+In the **Side panel** layout the page starts clean, with the logo and no group open. Click a group or a list to open it; click it again, or press <kbd>Esc</kbd>, to close it. A search on the start page looks in all links.
+
+The page also remembers **where you were**: the open group, or that everything was closed. It is kept for your Home Assistant user, separately for every TileMark page, so you can continue on another device; if the group no longer exists, you see the start page. A page that is already open stays on its own group. The search stays in the browser tab. It is kept until you clear it or close the browser tab or the app, so an old search doesn't hide your links the next day.
 
 **Subfolders and group sizes** follow the original TileMark behavior. In **Side panel**, a parent group with subgroups has a chevron; subgroups start folded and the chevron remembers which parents are open. Opening the parent group shows its subgroups, and selecting a subgroup keeps its parent branch open. In **Sections**, a group's folded state is remembered too.
 

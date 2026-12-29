@@ -92,5 +92,16 @@
   "Broken": "Defekt",
   "This address could not be reached at the last check, or the page no longer exists.": "Diese Adresse war bei der letzten Prüfung nicht erreichbar, oder die Seite existiert nicht mehr.",
   "This TileMark entry comes from an older version and has no recorded owner, so every signed-in Home Assistant user can view it. Open the integration menu → Reconfigure and save to assign it to you.": "Diese TileMark-Seite stammt aus einer älteren Version und hat keinen Besitzer. Deshalb kann jeder angemeldete Home Assistant-Benutzer sie ansehen. Öffne das Menü der Integration → Neu konfigurieren und speichere, um Besitzer zu werden.",
-  "Showing the last loaded links. TileMark could not be reached on the latest refresh, so this page may be out of date.": "Du siehst die zuletzt geladenen Links. TileMark war beim letzten Abruf nicht erreichbar, daher kann diese Seite veraltet sein."
+  "Showing the last loaded links. TileMark could not be reached on the latest refresh, so this page may be out of date.": "Du siehst die zuletzt geladenen Links. TileMark war beim letzten Abruf nicht erreichbar, daher kann diese Seite veraltet sein.",
+  "Choose a group to see its links.": "Wähle eine Gruppe, um ihre Links zu sehen.",
+  "Choose a group, or press {key} to search.": "Wähle eine Gruppe oder drücke {key}, um zu suchen.",
+  "Search results": "Suchergebnisse",
+  "{n} groups": {
+    "one": "{n} Gruppe",
+    "other": "{n} Gruppen"
+  },
+  "{n} favourites": {
+    "one": "{n} Favorit",
+    "other": "{n} Favoriten"
+  }
 }

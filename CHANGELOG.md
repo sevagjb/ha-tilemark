@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.0
+
+A clean start page, as in TileMark itself.
+
+### New
+
+- **A start page with the logo.** The page opens without a group, with only the logo, the search and your groups. A search there looks in all links.
+- **Click a group again to close it**, back to the start page. This also works for **Favourites**, **All links** and the other lists, and with the Esc key.
+- **It opens as you left it.** Closed the group? The page is clean the next time. Left it open? It is still open. There is nothing to set.
+
+### Fixed
+
+- On a page with few links, the background stopped before the bottom of the screen.
+
+### Good to know
+
+- If **All links** was open the last time, you see the start page once after this update. After that, All links is remembered too.
+- The Sections layout has no start page, as in TileMark.
+
 ## 0.8.0
 
 Your TileMark links on your own dashboards.

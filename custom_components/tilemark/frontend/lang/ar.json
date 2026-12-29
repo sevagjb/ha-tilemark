@@ -108,5 +108,24 @@
   "Broken": "معطّل",
   "This address could not be reached at the last check, or the page no longer exists.": "تعذّر الوصول إلى هذا العنوان في آخر فحص، أو أن الصفحة لم تعد موجودة.",
   "This TileMark entry comes from an older version and has no recorded owner, so every signed-in Home Assistant user can view it. Open the integration menu → Reconfigure and save to assign it to you.": "تعود صفحة TileMark هذه إلى إصدار أقدم وليس لها مالك مسجّل، لذلك يمكن لكل مستخدم مسجّل الدخول في Home Assistant رؤيتها. افتح قائمة التكامل ← إعادة التكوين واحفظ لتصبح مالكها.",
-  "Showing the last loaded links. TileMark could not be reached on the latest refresh, so this page may be out of date.": "تُعرض آخر الروابط المحمّلة. تعذّر الوصول إلى TileMark في آخر تحديث، لذلك قد لا تكون هذه الصفحة محدّثة."
+  "Showing the last loaded links. TileMark could not be reached on the latest refresh, so this page may be out of date.": "تُعرض آخر الروابط المحمّلة. تعذّر الوصول إلى TileMark في آخر تحديث، لذلك قد لا تكون هذه الصفحة محدّثة.",
+  "Choose a group to see its links.": "اختر مجموعة لترى روابطها.",
+  "Choose a group, or press {key} to search.": "اختر مجموعة، أو اضغط {key} للبحث.",
+  "Search results": "نتائج البحث",
+  "{n} groups": {
+    "zero": "{n} مجموعات",
+    "one": "مجموعة واحدة",
+    "two": "مجموعتان",
+    "few": "{n} مجموعات",
+    "many": "{n} مجموعة",
+    "other": "{n} مجموعة"
+  },
+  "{n} favourites": {
+    "zero": "{n} مفضّلات",
+    "one": "مفضّلة واحدة",
+    "two": "مفضّلتان",
+    "few": "{n} مفضّلات",
+    "many": "{n} مفضّلة",
+    "other": "{n} مفضّلة"
+  }
 }

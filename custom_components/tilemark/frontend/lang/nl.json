@@ -92,5 +92,16 @@
   "Broken": "Kapot",
   "This address could not be reached at the last check, or the page no longer exists.": "Dit adres was bij de laatste controle niet bereikbaar, of de pagina bestaat niet meer.",
   "This TileMark entry comes from an older version and has no recorded owner, so every signed-in Home Assistant user can view it. Open the integration menu → Reconfigure and save to assign it to you.": "Deze TileMark-pagina komt uit een oudere versie en heeft geen eigenaar. Daardoor kan elke aangemelde Home Assistant-gebruiker hem bekijken. Open het menu van de integratie → Herconfigureer en sla op om eigenaar te worden.",
-  "Showing the last loaded links. TileMark could not be reached on the latest refresh, so this page may be out of date.": "Je ziet de laatst geladen links. TileMark was bij de laatste controle niet bereikbaar, dus deze pagina kan verouderd zijn."
+  "Showing the last loaded links. TileMark could not be reached on the latest refresh, so this page may be out of date.": "Je ziet de laatst geladen links. TileMark was bij de laatste controle niet bereikbaar, dus deze pagina kan verouderd zijn.",
+  "Choose a group to see its links.": "Kies een groep om de links te zien.",
+  "Choose a group, or press {key} to search.": "Kies een groep, of druk op {key} om te zoeken.",
+  "Search results": "Zoekresultaten",
+  "{n} groups": {
+    "one": "{n} groep",
+    "other": "{n} groepen"
+  },
+  "{n} favourites": {
+    "one": "{n} favoriet",
+    "other": "{n} favorieten"
+  }
 }
