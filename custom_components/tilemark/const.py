@@ -59,7 +59,11 @@ PANEL_ELEMENT = "tilemark-panel"
 PANEL_ICON = "tilemark:logo"
 ICONSET_ASSET_PATH = "/tilemark_static/tilemark-iconset.js"
 PANEL_ASSET_PATH = "/tilemark_static/tilemark-panel.js"
+CARD_ASSET_PATH = "/tilemark_static/tilemark-card.js"
 PANEL_URL_PREFIX = "tilemark-"
+
+# The most links one dashboard card can ask for.
+MAX_CARD_LINKS = 100
 
 UPDATE_INTERVAL = timedelta(minutes=DEFAULT_SCAN_INTERVAL_MINUTES)
 # How often to ask again when the server says that this key cannot read the

@@ -1,9 +1,10 @@
-"""Home Assistant HTTP views for the TileMark sidebar page."""
+"""Home Assistant HTTP views for the TileMark sidebar page and dashboard card."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
@@ -13,36 +14,55 @@ from homeassistant.core import HomeAssistant
 from .access import user_may_view
 from .api import TileMarkError, TileMarkInvalidAuth
 from .const import (
+    CARD_ASSET_PATH,
     CONF_ALLOW_ALL_USERS,
     CONF_BASE_URL,
     CONF_OWNER_USER_ID,
     DATA_COORDINATORS,
     DOMAIN,
     ICONSET_ASSET_PATH,
+    MAX_CARD_LINKS,
     PANEL_ASSET_PATH,
 )
 from .coordinator import TileMarkCoordinator
-from .model import is_valid_thumbnail_name, picture_content_type
+from .model import (
+    favourite_links,
+    group_links,
+    is_valid_thumbnail_name,
+    picture_content_type,
+)
 
 PANEL_JS_PATH = Path(__file__).parent / "frontend" / "tilemark-panel.js"
 PANEL_LANG_PATH = Path(__file__).parent / "frontend" / "lang"
+CARD_JS_PATH = Path(__file__).parent / "frontend" / "tilemark-card.js"
+# Apart from those of the page, because the card is loaded with every page of
+# Home Assistant and needs only a few texts.
+CARD_LANG_PATH = Path(__file__).parent / "frontend" / "card-lang"
 ICONSET_JS_PATH = Path(__file__).parent / "frontend" / "tilemark-iconset.js"
 
 
-def read_panel_module() -> bytes:
-    """Return the page's script with its translations in front (blocking).
+def _read_module(script: Path, lang: Path) -> bytes:
+    """Return a script with its translations in front (blocking).
 
-    One file, so that the page never waits for a language and a new script
-    never runs with the texts of an older version.
+    One file, so that it never waits for a language and a new script never runs
+    with the texts of an older version.
     """
     translations = {
         path.stem: json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted(PANEL_LANG_PATH.glob("*.json"))
+        for path in sorted(lang.glob("*.json"))
     }
     data = json.dumps(translations, ensure_ascii=False, separators=(",", ":"))
-    return (
-        f"const TILEMARK_TRANSLATIONS = {data};\n".encode() + PANEL_JS_PATH.read_bytes()
-    )
+    return f"const TILEMARK_TRANSLATIONS = {data};\n".encode() + script.read_bytes()
+
+
+def read_panel_module() -> bytes:
+    """Return the script of the sidebar page (blocking)."""
+    return _read_module(PANEL_JS_PATH, PANEL_LANG_PATH)
+
+
+def read_card_module() -> bytes:
+    """Return the script of the dashboard card (blocking)."""
+    return _read_module(CARD_JS_PATH, CARD_LANG_PATH)
 
 
 def _entry_and_coordinator(
@@ -121,6 +141,17 @@ class TileMarkIconsetAssetView(TileMarkPanelAssetView):
     name = "tilemark:iconset_asset"
 
 
+class TileMarkCardAssetView(TileMarkPanelAssetView):
+    """Serve the public script of the dashboard card.
+
+    Home Assistant loads it on every frontend page, so nobody has to add a
+    dashboard resource by hand.
+    """
+
+    url = CARD_ASSET_PATH
+    name = "tilemark:card_asset"
+
+
 class TileMarkStateView(HomeAssistantView):
     """Return the cached, sanitized snapshot for one sidebar page."""
 
@@ -145,6 +176,92 @@ class TileMarkStateView(HomeAssistantView):
         return self.json(
             _snapshot(entry, coordinator), headers={"Cache-Control": "no-store"}
         )
+
+
+# What a dashboard card shows of a link.
+_CARD_LINK_KEYS = ("id", "url", "title", "group_id", "broken", "thumb", "thumb_kind")
+
+
+def _query_number(request: web.Request, name: str) -> int | None:
+    """Return a positive whole number from the query, or None."""
+    value = request.query.get(name, "")
+    if not (value.isascii() and value.isdigit() and len(value) <= 16):
+        return None
+    return int(value) or None
+
+
+class TileMarkCardView(HomeAssistantView):
+    """Return only the links that one dashboard card shows.
+
+    A dashboard can be open all day on a tablet, so it does not get the whole
+    library as the page does. ``group`` is a group's id; without it the card
+    gets the favourites. ``groups=1`` adds the list of groups for the settings.
+    """
+
+    url = "/api/tilemark/card/{entry_id}"
+    name = "api:tilemark:card"
+
+    async def get(self, request: web.Request, entry_id: str) -> web.Response:
+        found = _entry_and_coordinator(request.app[KEY_HASS], entry_id)
+        if found is None:
+            return self.json_message(
+                "TileMark is not loaded for this card.",
+                status_code=404,
+                message_code="not_found",
+            )
+        entry, coordinator = found
+        if not _may_view(request, entry):
+            return self.json_message(
+                "This TileMark library belongs to another Home Assistant user.",
+                status_code=403,
+                message_code="forbidden",
+            )
+        library = coordinator.data
+        groups = {item["id"]: item for item in library.groups}
+        # A subgroup without a colour has that of its parent, as on the page.
+        colors = {
+            item["id"]: item["color"]
+            or groups.get(item["parent_id"], {}).get("color", "")
+            for item in library.groups
+        }
+        limit = min(_query_number(request, "limit") or MAX_CARD_LINKS, MAX_CARD_LINKS)
+        group: dict[str, Any] | None = None
+        links: list[dict[str, Any]] = []
+        if "group" in request.query:
+            group = groups.get(_query_number(request, "group"))
+            if group is not None:
+                links = group_links(
+                    library,
+                    group["id"],
+                    subgroups=request.query.get("subgroups") != "0",
+                )
+        else:
+            links = favourite_links(library)
+        data: dict[str, Any] = {
+            "group": group
+            and {
+                "id": group["id"],
+                "name": group["name"],
+                "color": colors[group["id"]],
+            },
+            "total": len(links),
+            "links": [
+                {key: link[key] for key in _CARD_LINK_KEYS}
+                | {"color": colors.get(link["group_id"], "")}
+                for link in links[:limit]
+            ],
+            "stale": not coordinator.last_update_success,
+            # Only while the server is down: it would change at every check.
+            "synced_at": None
+            if coordinator.last_update_success
+            else coordinator.last_success_time,
+        }
+        if request.query.get("groups") == "1":
+            data["groups"] = [
+                {key: item[key] for key in ("id", "parent_id", "name", "position")}
+                for item in library.groups
+            ]
+        return self.json(data, headers={"Cache-Control": "no-store"})
 
 
 class TileMarkRefreshView(HomeAssistantView):

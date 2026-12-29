@@ -33,9 +33,12 @@ def _load(path: Path) -> dict[str, str]:
 
 
 def test_languages_match_those_of_the_page() -> None:
-    pages = {path.stem for path in (COMPONENT / "frontend" / "lang").glob("*.json")}
+    pages, cards = (
+        {path.stem for path in (COMPONENT / "frontend" / name).glob("*.json")}
+        for name in ("lang", "card-lang")
+    )
     files = {path.stem for path in (COMPONENT / "translations").glob("*.json")}
-    assert pages == set(LANGUAGES)
+    assert pages == cards == set(LANGUAGES)
     assert files == {"en", *LANGUAGES}
     assert _load(COMPONENT / "strings.json") == _load(
         COMPONENT / "translations" / "en.json"

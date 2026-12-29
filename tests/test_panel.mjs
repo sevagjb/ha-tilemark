@@ -1214,3 +1214,54 @@ test("the page waits for the user's settings, and works without them", async () 
   assert.deepEqual(broken.userData.saves, []);
   element.remove();
 });
+
+test("the dashboard card opens the page at its own group, once", async () => {
+  const env = createEnvironment(defaultResponder());
+  const first = addPanel(env);
+  await flush();
+  clickSidebar(first, "3");
+  typeSearch(env, first, "quarterly");
+  first.remove();
+
+  env.window.history.pushState(null, "", `/tilemark-${ENTRY_ID}?view=2`);
+  const second = addPanel(env);
+  await flush();
+  assert.equal(second.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
+  assert.equal(second.shadowRoot.getElementById("search").value, "");
+  assert.equal(env.window.location.search, "");
+  // The same page, taken out by Home Assistant and put back.
+  second.remove();
+  env.window.history.pushState(null, "", `/tilemark-${ENTRY_ID}?view=favorites`);
+  env.window.document.body.append(second);
+  await flush();
+  assert.equal(second.shadowRoot.getElementById("ptitleName").textContent, "Favourites");
+  second.remove();
+
+  // It is now the place to come back to. An unknown group changes nothing.
+  env.window.history.pushState(null, "", `/tilemark-${ENTRY_ID}?view=999`);
+  const third = addPanel(env);
+  await flush();
+  assert.equal(third.shadowRoot.getElementById("ptitleName").textContent, "Favourites");
+  third.remove();
+});
+
+test("a group from the dashboard stays open when the saved group comes late", async () => {
+  const userData = new FakeUserData();
+  const env = createEnvironment(defaultResponder(), { userData });
+  const first = addPanel(env);
+  await flush();
+  clickSidebar(first, "3");
+  await flush();
+  first.remove();
+  userData.delay = 2150;
+  env.window.history.pushState(null, "", `/tilemark-${ENTRY_ID}?view=2`);
+  const second = addPanel(env);
+  await flush(2080);
+  assert.equal(second.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
+  userData.delay = 0;
+  await flush(200);
+  assert.equal(second.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
+  await flush();
+  assert.equal(userData.get("ada", `tilemark_groups_${ENTRY_ID}`).view, "2");
+  second.remove();
+});

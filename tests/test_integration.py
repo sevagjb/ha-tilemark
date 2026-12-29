@@ -35,6 +35,7 @@ from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.tilemark.const import (
     ATTR_ENTRY_ID,
+    CARD_ASSET_PATH,
     CONF_ALLOW_ALL_USERS,
     CONF_API_KEY,
     CONF_BASE_URL,
@@ -471,6 +472,55 @@ async def test_config_flow_adds_sidebar_page_and_owner_only_feed(
     iconset_text = await iconset.text()
     assert "window.customIcons.tilemark" in iconset_text
     assert "logo:" in iconset_text
+
+    # The dashboard card comes with the integration, on every page.
+    card = await client.get(CARD_ASSET_PATH)
+    assert card.status == 200
+    assert card.content_type == "text/javascript"
+    card_script = await card.text()
+    assert card_script.startswith("const TILEMARK_TRANSLATIONS = ")
+    assert "Alle links" not in card_script  # only its own few texts
+    assert CARD_ASSET_PATH in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls
+
+    card_url = f"/api/tilemark/card/{entry.entry_id}"
+    favourites = await (await client.get(card_url)).json()
+    assert favourites == {
+        "group": None,
+        "total": 1,
+        "links": [
+            {
+                "id": 10,
+                "url": "https://example.com/recipe",
+                "title": "Soup",
+                "group_id": 2,
+                "broken": False,
+                "thumb": "10-123-abc.webp",
+                "thumb_kind": "image",
+                "color": "#e0a31b",
+            }
+        ],
+        "stale": False,
+        "synced_at": None,
+    }
+
+    async def card_data(query: str) -> dict[str, Any]:
+        response = await client.get(f"{card_url}?{query}")
+        assert response.status == 200
+        return await response.json()
+
+    # The group's own links come first, then those of its subgroups.
+    home = await card_data("group=1&limit=1&groups=1")
+    assert home["group"] == {"id": 1, "name": "Home", "color": "#4c8bf5"}
+    assert home["total"] == 2
+    assert [link["id"] for link in home["links"]] == [11]
+    assert [group["name"] for group in home["groups"]] == ["Home", "Recipes"]
+    assert (await card_data("group=1&subgroups=0"))["total"] == 1
+    for query in ("group=99", "group=", "group=-1", "group=x"):
+        unknown = await card_data(query)
+        assert unknown["group"] is None
+        assert unknown["links"] == []
+    assert (await read_only_client.get(card_url)).status == 403
+    assert (await client.get("/api/tilemark/card/unknown")).status == 404
 
     # Every remote call carried the sync key and no Authorization-less call was
     # made for library data.

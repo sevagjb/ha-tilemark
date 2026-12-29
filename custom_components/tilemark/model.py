@@ -333,6 +333,34 @@ def parse_sync_payload(payload: Any) -> SyncLibrary:
     )
 
 
+def _in_order(links: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sort links as TileMark does: favourites first, then the owner's order."""
+    return sorted(
+        links, key=lambda link: (not link["pinned"], link["position"], link["id"])
+    )
+
+
+def favourite_links(library: SyncLibrary) -> list[dict[str, Any]]:
+    """Return the favourites, in the order of the sidebar page."""
+    return _in_order([link for link in library.links if link["pinned"]])
+
+
+def group_links(
+    library: SyncLibrary, group_id: int, *, subgroups: bool
+) -> list[dict[str, Any]]:
+    """Return a group's links, then those of each subgroup, as on the page."""
+    group_ids = [group_id]
+    if subgroups:
+        children = [group for group in library.groups if group["parent_id"] == group_id]
+        children.sort(key=lambda group: (group["position"], group["id"]))
+        group_ids += [group["id"] for group in children]
+    by_group: dict[int, list[dict[str, Any]]] = {gid: [] for gid in group_ids}
+    for link in library.links:
+        if link["group_id"] in by_group:
+            by_group[link["group_id"]].append(link)
+    return [link for gid in group_ids for link in _in_order(by_group[gid])]
+
+
 def _time(value: Any) -> datetime | None:
     """Return an ISO-8601 time with a time zone as UTC, or None."""
     if not isinstance(value, str) or len(value) > 40:
