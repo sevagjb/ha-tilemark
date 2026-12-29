@@ -82,7 +82,7 @@ MAX_LINKS = 50_000
 MAX_CLOUDS = 20
 MAX_FOLLOWERS = 500
 
-USER_AGENT = "HomeAssistant-TileMark/0.8.0"
+USER_AGENT = "HomeAssistant-TileMark/0.9.0"
 
 
 def panel_url_path(entry_id: str) -> str:

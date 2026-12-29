@@ -191,6 +191,25 @@ function addPanel(env) {
   return element;
 }
 
+// A user who had All links open the last time, for tests that are about the links.
+function addPanelWithAllLinks(env) {
+  const values = env.userData.values;
+  const user = env.hass.user.id;
+  values[user] = { [`tilemark_groups_${ENTRY_ID}`]: { view: "all", version: 2 }, ...values[user] };
+  return addPanel(env);
+}
+
+function onStartPage(element) {
+  const home = !element.shadowRoot.getElementById("home").hidden;
+  assert.equal(element.shadowRoot.getElementById("ptitle").hidden, home);
+  if (home) assert.equal(cards(element).length, 0);
+  return home;
+}
+
+function pressEscape(env, target) {
+  target.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
+}
+
 async function flush(ms = 25) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -246,7 +265,7 @@ function defaultResponder(options = {}) {
 
 test("uses TileMark's side-panel layout, both collections, and original card details", async () => {
   const env = createEnvironment(defaultResponder());
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
 
   const page = element.shadowRoot.getElementById("page");
@@ -342,7 +361,7 @@ test("uses TileMark's side-panel layout, both collections, and original card det
 
 test("folds subgroups in the sidebar and remembers which parents are open", async () => {
   const env = createEnvironment(defaultResponder());
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
   const twist = () => element.shadowRoot.querySelector('#side button[data-subfold="1"]');
   const box = () => element.shadowRoot.querySelector('#side .gsubs[data-subgroups="1"]');
@@ -377,7 +396,7 @@ test("folds subgroups in the sidebar and remembers which parents are open", asyn
 
   // The open state is per entry and survives a fresh panel.
   element.remove();
-  const reopened = addPanel(env);
+  const reopened = addPanelWithAllLinks(env);
   await flush();
   assert.equal(reopened._openSubs.has("1"), true);
   assert.equal(reopened.shadowRoot.querySelector('#side .gsubs[data-subgroups="1"]').hidden, false);
@@ -389,7 +408,7 @@ test("folds subgroups in the sidebar and remembers which parents are open", asyn
   reopened.shadowRoot.querySelector('#sectionsList button[data-section="g1"]').click();
   assert.equal(reopened._collapsedGroups.has("g1"), true);
   reopened.remove();
-  const again = addPanel(env);
+  const again = addPanelWithAllLinks(env);
   await flush();
   assert.equal(again._collapsedGroups.has("g1"), true);
   assert.equal(
@@ -401,7 +420,7 @@ test("folds subgroups in the sidebar and remembers which parents are open", asyn
 
 test("gives each group its own tile size with parent inheritance and remembers it", async () => {
   const env = createEnvironment(defaultResponder());
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
   const listFor = (root, key) => root.shadowRoot.querySelector(`#listGrid .list[data-group-list="${key}"]`);
   const sizeButton = (scope, key, value) =>
@@ -436,9 +455,8 @@ test("gives each group its own tile size with parent inheritance and remembers i
   assert.deepEqual(env.userData.get("ada", `tilemark_groups_${ENTRY_ID}`).sizes, { 1: "l", 2: "s" });
 
   element.remove();
-  const reopened = addPanel(env);
+  const reopened = addPanelWithAllLinks(env);
   await flush();
-  clickSidebar(reopened, "1");
   assert.equal(listFor(reopened, "1").dataset.size, "l");
   assert.equal(listFor(reopened, "2").dataset.size, "s");
 
@@ -573,7 +591,7 @@ test("stale data is marked, a failed refresh keeps cards, and a later refresh re
     }
     return jsonResponse(snapshot({ stale: true }));
   });
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
 
   let banner = element.shadowRoot.getElementById("bannerWrap");
@@ -624,7 +642,7 @@ test("an open page picks up changed library data automatically and survives a fa
     if (url.includes("/state/")) return fail ? errorResponse(503) : jsonResponse(current);
     return errorResponse(404);
   });
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
   assert.equal(cards(element).length, 4);
   assert.ok(element._autoTimer, "the 15-second page poll is scheduled");
@@ -784,7 +802,7 @@ test("private and initially failing pages show useful states with a working retr
     if (url.includes("/state/")) return fail ? errorResponse(500) : jsonResponse(snapshot());
     return errorResponse(404);
   });
-  const retry = addPanel(retryEnv);
+  const retry = addPanelWithAllLinks(retryEnv);
   await flush();
   assert.match(retry.shadowRoot.getElementById("state").textContent, /Could not load your TileMark links/);
   fail = false;
@@ -814,7 +832,7 @@ test("server-controlled strings are text and unsafe links never become clickable
     }],
   });
   const env = createEnvironment(defaultResponder({ data: payload }));
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
 
   const card = cards(element)[0];
@@ -843,7 +861,7 @@ test("a page with many links renders a bounded first batch and can show more", a
     thumb_kind: "",
   }));
   const env = createEnvironment(defaultResponder({ data: snapshot({ links }) }));
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
 
   assert.equal(cards(element).length, 120);
@@ -859,7 +877,7 @@ test("a page with many links renders a bounded first batch and can show more", a
 
 test("reattaching the panel preserves loaded pictures without refetching them", async () => {
   const env = createEnvironment(defaultResponder());
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
   assert.equal(env.calls.filter((call) => call.url.includes("/picture/")).length, 1);
   const firstImage = cards(element)[0].querySelector("img[data-thumb]");
@@ -882,7 +900,7 @@ test("pictures are released a while after the page is left, and come back with i
   const timers = [];
   const setTimeout = env.window.setTimeout.bind(env.window);
   env.window.setTimeout = (run, ms) => (ms === 60_000 ? timers.push(run) : setTimeout(run, ms));
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
   const url = cards(element)[0].querySelector("img[data-thumb]").src;
 
@@ -926,7 +944,7 @@ function typeSearch(env, element, text) {
 
 test("the page follows the Home Assistant language, and other languages show English", async () => {
   const env = createEnvironment(defaultResponder());
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
   const byId = (id) => element.shadowRoot.getElementById(id);
 
@@ -960,7 +978,7 @@ test("the page follows the Home Assistant language, and other languages show Eng
 
 test("Arabic is right to left, with its plural forms and names in their own direction", async () => {
   const env = createEnvironment(defaultResponder());
-  const element = addPanel(env);
+  const element = addPanelWithAllLinks(env);
   await flush();
   setLanguage(env, element, "ar");
   const byId = (id) => element.shadowRoot.getElementById(id);
@@ -1040,14 +1058,14 @@ test("returns to the selected group and the search", async () => {
   third.panel = { config: { entry_id: "another-entry" } };
   await flush();
   assert.equal(third.shadowRoot.getElementById("search").value, "");
-  assert.equal(third.shadowRoot.getElementById("ptitleName").textContent, "All links");
+  assert.equal(onStartPage(third), true);
   third.panel = { config: { entry_id: ENTRY_ID } };
   await flush();
   assert.equal(third.shadowRoot.getElementById("search").value, "soup");
   third.remove();
 });
 
-test("a deleted group or an emptied list comes back as All links", async () => {
+test("a deleted group or an emptied list comes back as the start page", async () => {
   const options = {};
   const env = createEnvironment(defaultResponder(options));
   for (const view of ["3", "broken"]) {
@@ -1065,7 +1083,7 @@ test("a deleted group or an emptied list comes back as All links", async () => {
     };
     const after = addPanel(env);
     await flush();
-    assert.equal(after.shadowRoot.getElementById("ptitleName").textContent, "All links", view);
+    assert.equal(onStartPage(after), true, view);
     after.remove();
   }
 });
@@ -1118,7 +1136,7 @@ test("settings and view follow the user to another device, and are separate for 
   const bobPage = forBob.shadowRoot.getElementById("page");
   assert.equal(bobPage.dataset.style, "classic");
   assert.equal(bobPage.dataset.size, "m");
-  assert.equal(forBob.shadowRoot.getElementById("ptitleName").textContent, "All links");
+  assert.equal(onStartPage(forBob), true);
   assert.equal(forBob.shadowRoot.getElementById("search").value, "");
   clickSetting(forBob, "size", "s");
   await flush();
@@ -1188,7 +1206,7 @@ test("the page waits for the user's settings, and works without them", async () 
   const slow = createEnvironment(defaultResponder());
   slow.userData.values.ada = { tilemark_settings: { style: "workshop" } };
   slow.userData.delay = 80;
-  const waiting = addPanel(slow);
+  const waiting = addPanelWithAllLinks(slow);
   await flush();
   const page = waiting.shadowRoot.getElementById("page");
   assert.equal(page.dataset.waiting, "true");
@@ -1205,7 +1223,7 @@ test("the page waits for the user's settings, and works without them", async () 
   const element = addPanel(broken);
   await flush();
   assert.equal(element.shadowRoot.getElementById("page").dataset.waiting, "false");
-  assert.equal(cards(element).length, 4);
+  assert.equal(onStartPage(element), true);
   // A change works on the page, but never replaces settings it could not read.
   broken.userData.offline = false;
   clickSetting(element, "size", "l");
@@ -1264,4 +1282,112 @@ test("a group from the dashboard stays open when the saved group comes late", as
   await flush();
   assert.equal(userData.get("ada", `tilemark_groups_${ENTRY_ID}`).view, "2");
   second.remove();
+});
+
+test("starts on the logo, and clicking the open group again closes it", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  assert.equal(onStartPage(element), true);
+  assert.ok(element.shadowRoot.querySelector("#home svg.wm"));
+  assert.equal(element.shadowRoot.getElementById("searchWrap").hidden, false);
+  assert.equal(element.shadowRoot.getElementById("homeHint").textContent, "Choose a group, or press / to search.");
+  assert.match(element.shadowRoot.getElementById("homeStats").textContent, /^4 links · 2 groups · 1 favourite · Updated /);
+  assert.equal(element.shadowRoot.querySelector("#side .gitem.on"), null);
+
+  for (const view of ["1", "2", "ungrouped", "favorites", "all"]) {
+    clickSidebar(element, view);
+    assert.equal(onStartPage(element), false, view);
+    assert.ok(cards(element).length, view);
+    clickSidebar(element, view);
+    assert.equal(onStartPage(element), true, view);
+  }
+
+  // Sections has no start page.
+  clickSetting(element, "layout", "sections");
+  assert.equal(cards(element).length, 4);
+  clickSetting(element, "layout", "panel");
+  assert.equal(onStartPage(element), true);
+  element.remove();
+});
+
+test("a search on the start page looks in all links", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  typeSearch(env, element, "soup");
+  assert.equal(onStartPage(element), false);
+  assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "Search results");
+  assert.deepEqual(cardTitles(element), ["Soup"]);
+  typeSearch(env, element, "no-such-link");
+  assert.equal(element.shadowRoot.getElementById("empty").hidden, false);
+  typeSearch(env, element, "");
+  assert.equal(onStartPage(element), true);
+  assert.equal(element.shadowRoot.getElementById("empty").hidden, true);
+  element.remove();
+});
+
+test("comes back closed or open, as the user left it", async () => {
+  const env = createEnvironment(defaultResponder());
+  const reopen = async (element) => {
+    await flush();
+    element.remove();
+    const next = addPanel(env);
+    await flush();
+    return next;
+  };
+  let element = addPanel(env);
+  await flush();
+  clickSidebar(element, "3");
+  element = await reopen(element);
+  assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "Work");
+  clickSidebar(element, "3");
+  element = await reopen(element);
+  assert.equal(onStartPage(element), true);
+  clickSidebar(element, "all");
+  element = await reopen(element);
+  assert.equal(cards(element).length, 4);
+  element.remove();
+});
+
+test("All links saved before 0.9.0 was only the default, so the start page opens", async () => {
+  const env = createEnvironment(defaultResponder());
+  env.userData.values.ada = { [`tilemark_groups_${ENTRY_ID}`]: { sizes: { 1: "l" }, view: "all" } };
+  const element = addPanel(env);
+  await flush();
+  assert.equal(onStartPage(element), true);
+  assert.deepEqual({ ...element._groupSizes }, { 1: "l" });
+  element.remove();
+});
+
+test("Escape clears the search, then closes the open group, but not from elsewhere", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  clickSidebar(element, "1");
+  typeSearch(env, element, "soup");
+  const page = element.shadowRoot.getElementById("page");
+
+  const dialog = env.window.document.createElement("div");
+  env.window.document.body.append(dialog);
+  pressEscape(env, dialog);
+  assert.equal(element.shadowRoot.getElementById("search").value, "soup");
+
+  pressEscape(env, page);
+  assert.equal(element.shadowRoot.getElementById("search").value, "");
+  assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "Home");
+  pressEscape(env, dialog);
+  assert.equal(onStartPage(element), false);
+  pressEscape(env, page);
+  assert.equal(onStartPage(element), true);
+  element.remove();
+});
+
+test("an empty library says so on the start page", async () => {
+  const env = createEnvironment(defaultResponder({ data: snapshot({ groups: [], links: [] }) }));
+  const element = addPanel(env);
+  await flush();
+  assert.equal(onStartPage(element), true);
+  assert.match(element.shadowRoot.getElementById("homeHint").textContent, /^No links yet/);
+  element.remove();
 });

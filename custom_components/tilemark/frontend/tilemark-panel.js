@@ -45,6 +45,11 @@ const PREF_VALUES = {
 
 const SIZE_SHORT = { xs: "XS", s: "S", m: "M", l: "L" };
 const LIST_VIEWS = ["favorites", "broken", "ungrouped"];
+// The start page: no group is open.
+const HOME_VIEW = "home";
+// Goes with what is saved for the groups. Before 2, "all" could also mean that nobody
+// had chosen a group yet.
+const GROUP_STATE_VERSION = 2;
 
 // The integration puts the files in frontend/lang in front of this script as
 // TILEMARK_TRANSLATIONS. As in TileMark itself, the English text is the key, and
@@ -155,7 +160,8 @@ const STYLES = `
     --on-accent: #fff; --ring: var(--accent);
     --maxw: 1500px; --hdr: 64px;
     color-scheme: light;
-    height: 100%; min-height: 100%; overflow: auto;
+    /* Home Assistant gives a panel no height of its own, so a short page would end halfway. */
+    height: 100%; min-height: calc(100dvh - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px)); overflow: auto;
     background: var(--bg); color: var(--text);
     font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -357,6 +363,14 @@ const STYLES = `
   .empty { text-align: center; color: var(--muted); padding: 70px 20px; }
   .empty b { display: block; color: var(--text); font-size: 18px; margin-bottom: 6px; }
   .empty p { margin: 0; font-size: 14px; }
+  /* The start page: no group open. As in TileMark. */
+  .home { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; min-height: max(360px, calc(100vh - var(--hdr) - 110px)); padding: 30px 20px; }
+  .home .wm { width: min(260px, 50vw); height: auto; color: var(--text); opacity: .06; margin-bottom: 14px; }
+  .home p { margin: 0; }
+  .home .home-hint { color: var(--muted); font-size: 15px; line-height: 1.5; }
+  .home .home-hint b { display: block; color: var(--text); font-size: 18px; margin-bottom: 4px; }
+  .home .home-hint kbd { font: 12.5px ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+  .home .home-stats { color: var(--muted); font-size: 13px; letter-spacing: .01em; }
   .more-row { display: flex; justify-content: center; padding: 22px 0 2px; }
   .state { min-height: 44vh; display: grid; place-items: center; padding: 30px 0 15px; }
   .state-card { max-width: 510px; text-align: center; padding: 24px; }
@@ -432,6 +446,8 @@ const STYLES = `
     .gitem.child { margin-inline-start: 0; width: auto; padding-inline-start: 10px; border-inline-start: 0; border-radius: 9px; }
     .gitem.on, [dir="rtl"] .gitem.on { box-shadow: none; }
     .list .thumb { flex-basis: 104px; }
+    .home { min-height: 46vh; }
+    .home .wm { width: min(180px, 46vw); }
     .grid { gap: 10px; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -441,6 +457,7 @@ const STYLES = `
 `;
 
 const ICONS = {
+  watermark: '<svg class="wm" viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="28" fill="currentColor"/><g fill="var(--bg)"><rect x="22" y="22" width="35" height="35" rx="9"/><rect x="63" y="22" width="35" height="35" rx="9"/><rect x="22" y="63" width="35" height="35" rx="9"/><rect x="63" y="63" width="35" height="35" rx="9"/></g><path d="M77 57h14v26l-7-6-7 6z" fill="currentColor"/></svg>',
   logo: '<svg viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="28" fill="#2f6fe4"/><rect x="22" y="22" width="35" height="35" rx="9" fill="#fff" opacity=".55"/><rect x="63" y="22" width="35" height="35" rx="9" fill="#fff" opacity=".55"/><rect x="22" y="63" width="35" height="35" rx="9" fill="#fff" opacity=".55"/><rect x="63" y="63" width="35" height="35" rx="9" fill="#fff"/><path d="M77 57h14v26l-7-6-7 6z" fill="#f5b83d"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.5 15.5 4.2 4.2"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.4 8.2A8 8 0 1 0 20 13"/><path d="M20 4.5v4.7h-4.7"/></svg>',
@@ -537,6 +554,11 @@ class TileMarkPanel extends HTMLElement {
                 <div class="ptitle" id="ptitle"><i id="ptitleDot"></i><span class="pn" id="ptitleName"></span><small id="ptitleCount"></small><span class="size-slot" id="ptitleSize" hidden></span></div>
                 <div class="summary" id="panelSummary" aria-live="polite"></div>
                 <div class="group-board" id="listGrid"></div>
+                <div class="home" id="home" hidden>
+                  ${ICONS.watermark}
+                  <p class="home-hint" id="homeHint"></p>
+                  <p class="home-stats" id="homeStats"></p>
+                </div>
               </div>
             </div>
             <div class="sections-view" id="sectionsView" hidden>
@@ -577,6 +599,9 @@ class TileMarkPanel extends HTMLElement {
     this._ptitleSize = this.shadowRoot.getElementById("ptitleSize");
     this._panelSummary = this.shadowRoot.getElementById("panelSummary");
     this._listGrid = this.shadowRoot.getElementById("listGrid");
+    this._home = this.shadowRoot.getElementById("home");
+    this._homeHint = this.shadowRoot.getElementById("homeHint");
+    this._homeStats = this.shadowRoot.getElementById("homeStats");
     this._sectionsView = this.shadowRoot.getElementById("sectionsView");
     this._sectionsSummary = this.shadowRoot.getElementById("sectionsSummary");
     this._sectionsList = this.shadowRoot.getElementById("sectionsList");
@@ -603,7 +628,7 @@ class TileMarkPanel extends HTMLElement {
     this._requested = false;
     this._wasDisconnected = false;
     this._query = "";
-    this._groupFilter = "all";
+    this._groupFilter = HOME_VIEW;
     this._limit = PAGE_SIZE;
     this._groupsById = new Map();
     this._groupOrder = [];
@@ -650,6 +675,16 @@ class TileMarkPanel extends HTMLElement {
       } else if (event.key === "Escape" && target === this._search && this._search.value) {
         this._search.value = "";
         this._onSearch();
+      } else if (event.key === "Escape" && target === this._search) {
+        this._search.blur();
+      } else if (event.key === "Escape" && !typing && this._data && (path.includes(this) || target === this.ownerDocument.body)) {
+        // Not for a window of Home Assistant on top of the page.
+        if (this._query.trim()) {
+          this._search.value = "";
+          this._onSearch();
+        } else if (this._prefs.layout === "panel" && this._groupFilter !== HOME_VIEW) {
+          this._selectView(HOME_VIEW);
+        }
       }
     };
 
@@ -674,7 +709,9 @@ class TileMarkPanel extends HTMLElement {
       }
       const button = event.target.closest ? event.target.closest("button[data-view]") : null;
       if (!button) return;
-      this._selectView(button.dataset.view);
+      // Clicking the open group again closes it, back to the start page.
+      const view = button.dataset.view;
+      this._selectView(view === this._groupFilter ? HOME_VIEW : view);
     });
     this._sectionsList.addEventListener("click", (event) => {
       const button = event.target.closest ? event.target.closest("button[data-section]") : null;
@@ -747,7 +784,7 @@ class TileMarkPanel extends HTMLElement {
       this._notice = null;
       this._requested = false;
       this._query = "";
-      this._groupFilter = "all";
+      this._groupFilter = HOME_VIEW;
       this._restoringView = true;
       this._limit = PAGE_SIZE;
       this._setGroupState(null);
@@ -948,6 +985,7 @@ class TileMarkPanel extends HTMLElement {
       openSubs: [...this._openSubs],
       collapsedSections: [...this._collapsedGroups],
       view: this._groupFilter,
+      version: GROUP_STATE_VERSION,
     };
   }
 
@@ -955,7 +993,7 @@ class TileMarkPanel extends HTMLElement {
     this._groupSizes = {};
     this._openSubs = new Set();
     this._collapsedGroups = new Set();
-    this._groupFilter = "all";
+    this._groupFilter = HOME_VIEW;
     if (!raw || typeof raw !== "object") return;
     if (raw.sizes && typeof raw.sizes === "object" && !Array.isArray(raw.sizes)) {
       for (const [key, value] of Object.entries(raw.sizes)) {
@@ -963,7 +1001,8 @@ class TileMarkPanel extends HTMLElement {
       }
     }
     // _checkView checks that the group still exists.
-    if (typeof raw.view === "string") this._groupFilter = raw.view;
+    const unchosen = raw.view === "all" && !(raw.version >= GROUP_STATE_VERSION);
+    if (typeof raw.view === "string" && !unchosen) this._groupFilter = raw.view;
     if (Array.isArray(raw.openSubs)) {
       for (const value of raw.openSubs) {
         if (typeof value === "string" || typeof value === "number") this._openSubs.add(String(value));
@@ -1595,11 +1634,11 @@ class TileMarkPanel extends HTMLElement {
 
   _checkView() {
     const isList = LIST_VIEWS.includes(this._groupFilter);
-    const validFilter = this._groupFilter === "all" || isList ||
+    const validFilter = this._groupFilter === HOME_VIEW || this._groupFilter === "all" || isList ||
       this._groupsById.has(Number(this._groupFilter));
     // Do not come back to a list that became empty and left the side panel.
     const emptied = this._restoringView && isList && !this._viewLinks(this._groupFilter).length;
-    if (!validFilter || emptied) this._groupFilter = "all";
+    if (!validFilter || emptied) this._groupFilter = HOME_VIEW;
     this._restoringView = false;
   }
 
@@ -1631,7 +1670,8 @@ class TileMarkPanel extends HTMLElement {
     if (view === "favorites") return links.filter((link) => link.pinned);
     if (view === "broken") return links.filter((link) => link.broken);
     if (view === "ungrouped") return links.filter((link) => link.group_id == null);
-    const gid = view === "all" ? null : Number(view);
+    // A search on the start page looks in all links.
+    const gid = view === "all" || view === HOME_VIEW ? null : Number(view);
     if (gid != null) return links.filter((link) => this._linkInGroup(link, gid));
     return links;
   }
@@ -1640,6 +1680,7 @@ class TileMarkPanel extends HTMLElement {
     if (view === "favorites") return { name: this._t("Favourites"), color: "#f5b83d" };
     if (view === "broken") return { name: this._t("Broken links"), color: "var(--danger)" };
     if (view === "ungrouped") return { name: this._t("Ungrouped"), color: "var(--muted)" };
+    if (view === HOME_VIEW) return { name: this._t("Search results"), color: "var(--muted)" };
     if (view === "all") return { name: this._t("All links"), color: "var(--muted)" };
     const group = this._groupsById.get(Number(view));
     return group
@@ -1876,8 +1917,45 @@ class TileMarkPanel extends HTMLElement {
     return block;
   }
 
+  // The logo as a watermark, a hint and a short overview.
+  _renderHome() {
+    const links = this._data.links;
+    if (!links.length) {
+      const title = document.createElement("b");
+      title.textContent = this._t("No links yet");
+      this._homeHint.replaceChildren(title, this._t("Add some links on your TileMark server. They will appear here after the next refresh."));
+    } else if (window.matchMedia && window.matchMedia("(hover: none)").matches) {
+      this._homeHint.replaceChildren(this._t("Choose a group to see its links."));
+    } else {
+      const [before, after = ""] = this._t("Choose a group, or press {key} to search.").split("{key}");
+      const key = document.createElement("kbd");
+      key.textContent = "/";
+      this._homeHint.replaceChildren(before, key, after);
+    }
+    const groups = this._groupOrder.filter((group) => !group.parent_id || !this._groupsById.has(group.parent_id)).length;
+    const favourites = this._viewLinks("favorites").length;
+    this._homeStats.textContent = joinTexts(
+      links.length ? this._linkCount(links.length) : "",
+      groups ? this._t("{n} groups", { n: groups }, "{n} group") : "",
+      favourites ? this._t("{n} favourites", { n: favourites }, "{n} favourite") : "",
+      this._updatedText(),
+    );
+  }
+
   _renderPanel() {
     this._renderSidebar();
+    const home = this._groupFilter === HOME_VIEW && !this._query.trim();
+    this._home.hidden = !home;
+    this._ptitle.hidden = home;
+    if (home) {
+      this._listGrid.replaceChildren();
+      this._listGrid.hidden = true;
+      this._panelSummary.hidden = true;
+      this._empty.hidden = true;
+      this._renderMore(0);
+      this._renderHome();
+      return;
+    }
     const info = this._viewInfo(this._groupFilter);
     const total = this._filteredLinks().length;
     this._ptitle.style.setProperty("--c", info.color);
