@@ -15,9 +15,15 @@ const TILEMARK_ELEMENT = "tilemark-panel";
 const PAGE_SIZE = 120;
 const PICTURE_CONCURRENCY = 4;
 const PICTURE_KEEP_MS = 60 * 1000;
-const PREFS_KEY = "tilemark.viewerPrefs.v1";
-const GROUP_STATE_PREFIX = "tilemark.groupState.v1.";
-const SEARCH_PREFIX = "tilemark.search.v1.";
+// Kept by Home Assistant for each of its users.
+const USER_SETTINGS_KEY = "tilemark_settings";
+const USER_GROUPS_PREFIX = "tilemark_groups_";
+// How long the page waits for them before it shows itself with the defaults.
+const USER_DATA_WAIT_MS = 2000;
+// Where versions before 0.7.0 kept them, in the browser.
+const OLD_SETTINGS_KEY = "tilemark.viewerPrefs.v1";
+const OLD_GROUPS_PREFIX = "tilemark.groupState.v1.";
+const SEARCH_PREFIX = "tilemark.search.v2.";
 const AUTO_POLL_MS = 15000;
 const MANUAL_REFRESH_COOLDOWN_MS = 30000;
 
@@ -48,6 +54,94 @@ const RTL_LANGUAGES = ["ar"];
 // Arabic with the digits 0-9, as in TileMark.
 const DATE_LOCALES = { ar: "ar-u-nu-latn" };
 
+// One value that Home Assistant keeps for the signed-in user, on all their devices.
+// Home Assistant sends it at once and again after every change, also from another device.
+class UserValue {
+  constructor(key, onValue) {
+    this.key = key;
+    this.ready = Promise.resolve();
+    this._onValue = onValue;
+    this._connection = null;
+    this._stop = null;
+    this._known = false;
+    this._saving = 0;
+    this._waiting = null;
+  }
+
+  start(connection) {
+    if (this._stop) return;
+    this._connection = connection;
+    this._waiting = null;
+    let first = true;
+    let stopped = false;
+    let unsubscribe = null;
+    const end = () => Promise.resolve(unsubscribe()).catch(() => {});
+    this.ready = new Promise((resolve) => {
+      this._stop = () => {
+        stopped = true;
+        if (unsubscribe) end();
+        resolve();
+      };
+      const receive = (message) => {
+        if (stopped) return;
+        this._known = true;
+        this._receive(message.value, first);
+        first = false;
+        resolve();
+      };
+      Promise.resolve()
+        .then(() => connection.subscribeMessage(receive, { type: "frontend/subscribe_user_data", key: this.key }))
+        .then((result) => {
+          unsubscribe = result;
+          if (stopped) end();
+        })
+        // The page also works without saved settings.
+        .catch(resolve);
+    });
+  }
+
+  get started() {
+    return Boolean(this._stop);
+  }
+
+  stop() {
+    if (this._stop) this._stop();
+    this._stop = null;
+    this._waiting = null;
+  }
+
+  // While a change is on its way, Home Assistant can still send the value from
+  // before it. Wait for the last one, so that the page does not jump back.
+  _receive(value, first) {
+    if (this._saving) {
+      this._waiting = { value, first: first || Boolean(this._waiting && this._waiting.first) };
+      return;
+    }
+    this._onValue(value, first);
+  }
+
+  // Returns whether it was saved. Before the saved value is known, saving would
+  // replace it with the defaults.
+  async save(value) {
+    if (!this._known) return false;
+    this._saving += 1;
+    try {
+      await this._connection.sendMessagePromise({ type: "frontend/set_user_data", key: this.key, value });
+      return true;
+    } catch (_) {
+      // The current view still works when Home Assistant cannot be reached.
+      return false;
+    } finally {
+      this._saving -= 1;
+      if (!this._saving && this._waiting) {
+        const { value: latest, first } = this._waiting;
+        this._waiting = null;
+        this._onValue(latest, first);
+      }
+    }
+  }
+}
+
 const STYLES = `
   :host { display: block; height: 100%; min-height: 0; }
   * { box-sizing: border-box; }
@@ -68,6 +162,7 @@ const STYLES = `
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
   }
+  .page[data-waiting="true"] { visibility: hidden; }
   .page[data-theme="dark"] {
     --bg: #14161b; --panel: #1d2028; --line: #2c313c; --text: #e8eaf0; --muted: #98a1b3;
     --accent: #6ea0ff; --danger: #f0736b;
@@ -391,7 +486,7 @@ const SETTINGS_HTML = `
   </div>
   <label class="check-row"><input type="checkbox" id="compactToggle"> Compact spacing</label>
   <label class="check-row"><input type="checkbox" id="wideToggle"> Full width</label>
-  <p class="settings-note">Auto follows Home Assistant's light and dark mode. Appearance preferences are saved in this browser only; they do not change your TileMark server or the original TileMark page. A group can also have its own tile size: use XS, S, M or L in its header. Click the lit size again to inherit its parent group's size (or the page size for a main group).</p>
+  <p class="settings-note">Auto follows Home Assistant's light and dark mode. Your choices are saved for your Home Assistant user, so they are the same on all your devices; they do not change your TileMark server or the original TileMark page. A group can also have its own tile size: use XS, S, M or L in its header. Click the lit size again to inherit its parent group's size (or the page size for a main group).</p>
 `;
 
 class TileMarkPanel extends HTMLElement {
@@ -516,7 +611,13 @@ class TileMarkPanel extends HTMLElement {
     this._openSubs = new Set();
     this._searchText = new Map();
     this._collapsedGroups = new Set();
-    this._prefs = this._loadPreferences();
+    this._prefs = { ...DEFAULT_PREFS };
+    this._userSettings = new UserValue(USER_SETTINGS_KEY, (value, first) => this._receiveSettings(value, first));
+    this._userGroups = null;
+    this._userDataReady = Promise.resolve();
+    // Not visible until the user's own settings are there, so that the page
+    // does not start in another style.
+    this._page.dataset.waiting = "true";
     this._pictureUrls = new Map();
     this._pictureRequests = new Map();
     this._pictureQueue = [];
@@ -649,8 +750,11 @@ class TileMarkPanel extends HTMLElement {
       this._groupFilter = "all";
       this._restoringView = true;
       this._limit = PAGE_SIZE;
-      this._loadGroupState();
-      this._loadSearch();
+      this._setGroupState(null);
+      if (this._userGroups) this._userGroups.stop();
+      this._userGroups = next
+        ? new UserValue(USER_GROUPS_PREFIX + next, (saved, first) => this._receiveGroupState(saved, first))
+        : null;
       this._stopAutoUpdate();
       this._clearCooldownTimer();
       this._refreshCooldownUntil = 0;
@@ -710,6 +814,8 @@ class TileMarkPanel extends HTMLElement {
     this.ownerDocument.removeEventListener("visibilitychange", this._onVisibilityChange);
     this._stopAutoUpdate();
     this._clearCooldownTimer();
+    this._userSettings.stop();
+    if (this._userGroups) this._userGroups.stop();
     if (this._imageObserver) {
       this._imageObserver.disconnect();
       this._imageObserver = null;
@@ -779,105 +885,143 @@ class TileMarkPanel extends HTMLElement {
     });
   }
 
-  _loadPreferences() {
-    const prefs = { ...DEFAULT_PREFS };
+  // Follow what Home Assistant has saved for this user. The page waits for it, but
+  // not long: without it, the page opens with the defaults.
+  _startUserData() {
+    const connection = this._hass.connection;
+    const values = [this._userSettings, this._userGroups];
+    if (connection) for (const value of values) value.start(connection);
+    let timer = null;
+    const waited = new Promise((resolve) => {
+      timer = window.setTimeout(resolve, USER_DATA_WAIT_MS);
+    });
+    this._userDataReady = Promise.race([Promise.all(values.map((value) => value.ready)), waited]).then(() => {
+      window.clearTimeout(timer);
+      this._page.dataset.waiting = "false";
+    });
+  }
+
+  // What an older version kept in this browser goes to the first user who opens
+  // the page here and has nothing saved yet.
+  _takeOldValue(storageKey, userValue) {
     try {
-      const raw = JSON.parse(window.localStorage.getItem(PREFS_KEY) || "null");
-      if (raw && typeof raw === "object") {
-        for (const key of Object.keys(PREF_VALUES)) {
-          if (typeof raw[key] === "string" && PREF_VALUES[key].includes(raw[key])) prefs[key] = raw[key];
-        }
-        if (typeof raw.compact === "boolean") prefs.compact = raw.compact;
-        if (typeof raw.wide === "boolean") prefs.wide = raw.wide;
-      }
+      const old = JSON.parse(window.localStorage.getItem(storageKey) || "null");
+      if (!old || typeof old !== "object") return null;
+      userValue.save(old).then((saved) => {
+        if (saved) window.localStorage.removeItem(storageKey);
+      }).catch(() => {});
+      return old;
     } catch (_) {
-      // Private mode, blocked storage or malformed JSON: use the defaults.
+      // Blocked storage or malformed JSON: start with the defaults.
+      return null;
     }
-    return prefs;
+  }
+
+  _receiveSettings(value, first) {
+    const raw = value == null && first ? this._takeOldValue(OLD_SETTINGS_KEY, this._userSettings) : value;
+    const prefs = { ...DEFAULT_PREFS };
+    if (raw && typeof raw === "object") {
+      for (const key of Object.keys(PREF_VALUES)) {
+        if (PREF_VALUES[key].includes(raw[key])) prefs[key] = raw[key];
+      }
+      if (typeof raw.compact === "boolean") prefs.compact = raw.compact;
+      if (typeof raw.wide === "boolean") prefs.wide = raw.wide;
+    }
+    const before = this._prefs;
+    this._prefs = prefs;
+    this._applyPreferences();
+    this._renderSettingsState();
+    if (this._data && (before.layout !== prefs.layout || before.size !== prefs.size)) {
+      this._limit = PAGE_SIZE;
+      this._withPreservedView(() => this._renderLibrary());
+    }
   }
 
   _savePreferences() {
-    try {
-      window.localStorage.setItem(PREFS_KEY, JSON.stringify(this._prefs));
-    } catch (_) {
-      // The page still works for this view even when storage is unavailable.
-    }
+    this._userSettings.save({ ...this._prefs });
   }
 
-  _groupStateKey() {
-    return this._entryId ? GROUP_STATE_PREFIX + encodeURIComponent(this._entryId) : null;
+  _groupState() {
+    return {
+      sizes: { ...this._groupSizes },
+      openSubs: [...this._openSubs],
+      collapsedSections: [...this._collapsedGroups],
+      view: this._groupFilter,
+    };
   }
 
-  _loadGroupState() {
+  _setGroupState(raw) {
     this._groupSizes = {};
     this._openSubs = new Set();
     this._collapsedGroups = new Set();
     this._groupFilter = "all";
-    const storageKey = this._groupStateKey();
-    if (!storageKey) return;
-    try {
-      const raw = JSON.parse(window.localStorage.getItem(storageKey) || "null");
-      if (!raw || typeof raw !== "object") return;
-      if (raw.sizes && typeof raw.sizes === "object" && !Array.isArray(raw.sizes)) {
-        for (const [key, value] of Object.entries(raw.sizes)) {
-          if (/^(?:\d+|ungrouped)$/.test(key) && PREF_VALUES.size.includes(value)) this._groupSizes[key] = value;
-        }
+    if (!raw || typeof raw !== "object") return;
+    if (raw.sizes && typeof raw.sizes === "object" && !Array.isArray(raw.sizes)) {
+      for (const [key, value] of Object.entries(raw.sizes)) {
+        if (/^(?:\d+|ungrouped)$/.test(key) && PREF_VALUES.size.includes(value)) this._groupSizes[key] = value;
       }
-      // _prepareData checks that the group still exists.
-      if (typeof raw.view === "string") this._groupFilter = raw.view;
-      if (Array.isArray(raw.openSubs)) {
-        for (const value of raw.openSubs) {
-          if (typeof value === "string" || typeof value === "number") this._openSubs.add(String(value));
-        }
-      }
-      if (Array.isArray(raw.collapsedSections)) {
-        for (const value of raw.collapsedSections) {
-          if (typeof value === "string") this._collapsedGroups.add(value);
-        }
-      }
-    } catch (_) {
-      // Browser storage can be unavailable or contain older malformed state.
     }
+    // _checkView checks that the group still exists.
+    if (typeof raw.view === "string") this._groupFilter = raw.view;
+    if (Array.isArray(raw.openSubs)) {
+      for (const value of raw.openSubs) {
+        if (typeof value === "string" || typeof value === "number") this._openSubs.add(String(value));
+      }
+    }
+    if (Array.isArray(raw.collapsedSections)) {
+      for (const value of raw.collapsedSections) {
+        if (typeof value === "string") this._collapsedGroups.add(value);
+      }
+    }
+  }
+
+  // Sizes and folded groups follow a change on another device at once. The selected
+  // group only when you come to the page: it must not change while you are reading.
+  _receiveGroupState(value, first) {
+    const raw = value == null && first
+      ? this._takeOldValue(OLD_GROUPS_PREFIX + encodeURIComponent(this._entryId), this._userGroups)
+      : value;
+    const before = JSON.stringify(this._groupState());
+    const view = this._groupFilter;
+    this._setGroupState(raw);
+    if (first) this._restoringView = true;
+    else this._groupFilter = view;
+    if (!this._data) return;
+    this._checkView();
+    if (JSON.stringify(this._groupState()) === before) return;
+    const moved = this._groupFilter !== view;
+    if (moved) this._limit = PAGE_SIZE;
+    this._withPreservedView(() => this._renderLibrary());
+    if (moved) this._showSelectedView();
   }
 
   _saveGroupState() {
-    const storageKey = this._groupStateKey();
-    if (!storageKey) return;
-    try {
-      const state = {
-        sizes: this._groupSizes,
-        openSubs: [...this._openSubs],
-        collapsedSections: [...this._collapsedGroups],
-        view: this._groupFilter,
-      };
-      if (state.view !== "all" || Object.keys(state.sizes).length || state.openSubs.length || state.collapsedSections.length) {
-        window.localStorage.setItem(storageKey, JSON.stringify(state));
-      } else {
-        window.localStorage.removeItem(storageKey);
-      }
-    } catch (_) {
-      // The current view still works even when storage is blocked.
-    }
+    if (this._userGroups) this._userGroups.save(this._groupState());
   }
 
   // The search comes back when you return to the page, but only until this tab or
-  // the app is closed: an old search would hide most links on another day.
+  // the app is closed: an old search would hide most links on another day. Another
+  // user who signs in on the same tab does not get it.
+  _searchKey() {
+    const user = (this._hass && this._hass.user && this._hass.user.id) || "";
+    return SEARCH_PREFIX + [user, this._entryId].map(encodeURIComponent).join(".");
+  }
+
   _loadSearch() {
-    this._query = "";
-    if (!this._entryId) return;
     try {
-      this._query = window.sessionStorage.getItem(SEARCH_PREFIX + encodeURIComponent(this._entryId)) || "";
+      this._query = window.sessionStorage.getItem(this._searchKey()) || "";
     } catch (_) {
       // Browser storage can be unavailable; start without a search.
+      this._query = "";
     }
+    this._search.value = this._query;
   }
 
   _saveSearch() {
     if (!this._entryId) return;
-    const key = SEARCH_PREFIX + encodeURIComponent(this._entryId);
     try {
-      if (this._query.trim()) window.sessionStorage.setItem(key, this._query);
-      else window.sessionStorage.removeItem(key);
+      if (this._query.trim()) window.sessionStorage.setItem(this._searchKey(), this._query);
+      else window.sessionStorage.removeItem(this._searchKey());
     } catch (_) {
       // The search itself still works when storage is blocked.
     }
@@ -1101,8 +1245,11 @@ class TileMarkPanel extends HTMLElement {
   }
 
   _maybeLoad() {
-    if (!this._requested && this._entryId && this._hass && this.isConnected) {
+    if (!this._entryId || !this._hass || !this.isConnected) return;
+    if (!this._userGroups.started || !this._userSettings.started) this._startUserData();
+    if (!this._requested) {
       this._requested = true;
+      this._loadSearch();
       this._load(false);
     }
   }
@@ -1153,6 +1300,7 @@ class TileMarkPanel extends HTMLElement {
     try {
       const path = `/api/tilemark/${refresh ? "refresh" : "state"}/${encodeURIComponent(entryId)}`;
       const data = await this._request(path, refresh ? { method: "POST" } : {});
+      await this._userDataReady;
       if (entryId !== this._entryId) return;
       if (!this._validSnapshot(data)) throw new Error("Home Assistant returned an unexpected page payload.");
       const firstLoad = !this._data;
@@ -1406,6 +1554,10 @@ class TileMarkPanel extends HTMLElement {
       ].join("\n").toLocaleLowerCase();
       this._searchText.set(link.id, haystack);
     }
+    this._checkView();
+  }
+
+  _checkView() {
     const isList = LIST_VIEWS.includes(this._groupFilter);
     const validFilter = this._groupFilter === "all" || isList ||
       this._groupsById.has(Number(this._groupFilter));

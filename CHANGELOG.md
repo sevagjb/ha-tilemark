@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0
+
+Your settings of the TileMark page belong to you, not to the browser.
+
+### New
+
+- **Settings for each Home Assistant user.** Style, light or dark, layout, tile sizes, folded groups and the group you had open are now saved for the person who is signed in. They are the same on your phone, tablet and computer, and two people on one tablet each have their own.
+- **A change shows at once** on your other devices where the page is open. The group you are looking at there stays open.
+
+### Good to know
+
+- **Your current settings move along.** The first device on which you open the page after the update gives you its settings. After that, all your devices use those.
+- The search still belongs to the browser tab, and is forgotten when you close it. Someone else who signs in on the same tab no longer sees it.
+
 ## 0.6.0
 
 The TileMark page speaks your language, and comes back to where you were.

@@ -290,7 +290,7 @@ Security details:
 - Titles, notes, descriptions and group names are inserted into the page as text, never as HTML.
 - The thumbnail proxy and data endpoints require a signed-in Home Assistant user and apply the owner/sharing check. The publicly readable JavaScript module contains no per-user configuration.
 - Interactive `tilemark.refresh` and Refresh button calls apply that same access check. Private entries do not create the two count sensors of the account, because Home Assistant entity states are visible to all HA users unless entity permissions are configured separately.
-- The page's appearance controls are viewer preferences saved in this browser. TileMark's sync API does not include the server's own theme, tile size or layout preferences, so those server settings are not mirrored in Home Assistant.
+- The page's appearance controls are viewer preferences that Home Assistant keeps for each of its users. TileMark's sync API does not include the server's own theme, tile size or layout preferences, so those server settings are not mirrored in Home Assistant.
 
 ## Icons
 
@@ -310,13 +310,15 @@ Open the **settings gear** in the page header to choose the same options as Tile
 | **Compact spacing** | Less space around cards and rows without shrinking the text |
 | **Full width** | Use the whole Home Assistant width instead of the centred 1500 px page |
 
-These preferences are stored in the browser under `tilemark.viewerPrefs.v1`; they apply to this Home Assistant page only and do not change the original TileMark server. On a fresh browser they start at TileMark's own defaults: Classic, Auto mode, Side panel, Medium tiles, not compact, not full width. Auto uses Home Assistant's resolved appearance, so it follows the profile setting in the Companion app too; the browser's `prefers-color-scheme` is not used. They do not use the Home Assistant theme colours because the goal is to look like TileMark itself.
+Home Assistant keeps these preferences **for each of its users**. They are the same on your phone, tablet and computer, and someone else who signs in to Home Assistant has their own, also on the same tablet. A change shows at once on your other devices where the page is open. They apply to the TileMark pages in Home Assistant only and do not change the original TileMark server. For a new user they start at TileMark's own defaults: Classic, Auto mode, Side panel, Medium tiles, not compact, not full width. Auto uses Home Assistant's resolved appearance, so it follows the profile setting in the Companion app too; the browser's `prefers-color-scheme` is not used. They do not use the Home Assistant theme colours because the goal is to look like TileMark itself.
 
-The page also remembers **where you were**. The selected group is kept in this browser, separately for every TileMark page; if it no longer exists, you see **All links**. The search is kept until you clear it or close the browser tab or the app, so an old search doesn't hide your links the next day.
+The page also remembers **where you were**. The selected group is kept for your Home Assistant user, separately for every TileMark page, so you can continue on another device; if it no longer exists, you see **All links**. A page that is already open stays on its own group. The search stays in the browser tab. It is kept until you clear it or close the browser tab or the app, so an old search doesn't hide your links the next day.
 
 **Subfolders and group sizes** follow the original TileMark behavior. In **Side panel**, a parent group with subgroups has a chevron; subgroups start folded and the chevron remembers which parents are open. Opening the parent group shows its subgroups, and selecting a subgroup keeps its parent branch open. In **Sections**, a group's folded state is remembered too.
 
-Each group header has **XS, S, M and L** buttons. Use them to give that group its own tile size; click the lit size again to go back to inheriting the parent group's size (or the page's tile size for a main group). Hover or focus a header on a computer to reveal the choices; touch screens use the current-size button to open them. Group sizes and folded states are viewer preferences saved in this browser under `tilemark.groupState.v1.<entry-id>`, separately for each config entry. They are not sent to the TileMark server and do not sync between devices.
+Each group header has **XS, S, M and L** buttons. Use them to give that group its own tile size; click the lit size again to go back to inheriting the parent group's size (or the page's tile size for a main group). Hover or focus a header on a computer to reveal the choices; touch screens use the current-size button to open them. Group sizes and folded states are kept for your Home Assistant user too, separately for each TileMark page. They are not sent to the TileMark server.
+
+Home Assistant stores all of this in its own user data (`.storage/frontend.user_data_<user-id>`, under `tilemark_settings` and `tilemark_groups_<entry-id>`), so it is part of your Home Assistant backup. Before 0.7.0 it was kept in the browser. The first user without saved settings who opens the page in that browser gets those settings.
 
 ### Language
 

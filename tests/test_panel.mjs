@@ -94,7 +94,48 @@ class FakeIntersectionObserver {
   }
 }
 
-function createEnvironment(responder, { dark = false } = {}) {
+// Home Assistant's own storage for each user, as the page reaches it over the
+// websocket. Two environments with the same one are two devices.
+class FakeUserData {
+  constructor() {
+    this.values = {};
+    this.subscriptions = new Set();
+    this.saves = [];
+    this.offline = false;
+    this.delay = 0;
+  }
+
+  get(user, key) {
+    return structuredClone(this.values[user]?.[key] ?? null);
+  }
+
+  connection(user) {
+    return {
+      subscribeMessage: async (callback, { type, key }) => {
+        assert.equal(type, "frontend/subscribe_user_data");
+        if (this.offline) throw new Error("connection lost");
+        const subscription = { user, key, callback };
+        await flush(this.delay);
+        this.subscriptions.add(subscription);
+        callback({ value: this.get(user, key) });
+        return async () => this.subscriptions.delete(subscription);
+      },
+      sendMessagePromise: async ({ type, key, value }) => {
+        assert.equal(type, "frontend/set_user_data");
+        if (this.offline) throw new Error("connection lost");
+        const copy = structuredClone(value);
+        this.saves.push({ user, key, value: copy });
+        await flush(this.delay);
+        this.values[user] = { ...this.values[user], [key]: copy };
+        for (const item of this.subscriptions) {
+          if (item.user === user && item.key === key) item.callback({ value: this.get(user, key) });
+        }
+      },
+    };
+  }
+}
+
+function createEnvironment(responder, { dark = false, userData = new FakeUserData(), user = "ada" } = {}) {
   const dom = new JSDOM("<!doctype html><html><body></body></html>", {
     url: `http://homeassistant.local:8123/tilemark-${ENTRY_ID}`,
     runScripts: "outside-only",
@@ -125,6 +166,8 @@ function createEnvironment(responder, { dark = false } = {}) {
     language: "en",
     locale: { language: "en" },
     themes: { darkMode: dark },
+    user: { id: user },
+    connection: userData.connection(user),
     async fetchWithAuth(url, options = {}) {
       calls.push({ url, options });
       return responder(url, options, calls);
@@ -137,7 +180,7 @@ function createEnvironment(responder, { dark = false } = {}) {
       element.hass = hass;
     }
   };
-  return { dom, window, hass, calls, objectUrls, revoked, setDark };
+  return { dom, window, hass, calls, objectUrls, revoked, setDark, userData };
 }
 
 function addPanel(env) {
@@ -328,12 +371,11 @@ test("folds subgroups in the sidebar and remembers which parents are open", asyn
   clickSidebar(element, "2");
   assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
 
-  const key = Object.keys(env.window.localStorage).find((name) => name.startsWith("tilemark.groupState.v1."));
-  assert.ok(key);
-  const saved = JSON.parse(env.window.localStorage.getItem(key));
+  await flush();
+  const saved = env.userData.get("ada", `tilemark_groups_${ENTRY_ID}`);
   assert.equal(saved.openSubs.includes("1"), true);
 
-  // The open state is per entry and survives a fresh panel in the same browser.
+  // The open state is per entry and survives a fresh panel.
   element.remove();
   const reopened = addPanel(env);
   await flush();
@@ -390,9 +432,8 @@ test("gives each group its own tile size with parent inheritance and remembers i
   assert.equal(listFor(element, "1").dataset.size, "l");
   assert.equal(listFor(element, "2").dataset.size, "s");
 
-  const key = Object.keys(env.window.localStorage).find((name) => name.startsWith("tilemark.groupState.v1."));
-  assert.ok(key);
-  assert.deepEqual(JSON.parse(env.window.localStorage.getItem(key)).sizes, { 1: "l", 2: "s" });
+  await flush();
+  assert.deepEqual(env.userData.get("ada", `tilemark_groups_${ENTRY_ID}`).sizes, { 1: "l", 2: "s" });
 
   element.remove();
   const reopened = addPanel(env);
@@ -489,7 +530,8 @@ test("supports TileMark's Classic and Workshop styles, modes, sections, sizes an
   wide.dispatchEvent(new env.window.Event("change", { bubbles: true }));
   assert.equal(page.dataset.wide, "true");
 
-  const saved = JSON.parse(env.window.localStorage.getItem("tilemark.viewerPrefs.v1"));
+  await flush();
+  const saved = env.userData.get("ada", "tilemark_settings");
   assert.deepEqual(saved, {
     style: "workshop", theme: "dark", layout: "sections", size: "xs", compact: true, wide: true,
   });
@@ -499,7 +541,7 @@ test("supports TileMark's Classic and Workshop styles, modes, sections, sizes an
   assert.equal(scrim.hidden, true);
   assert.equal(element.shadowRoot.activeElement, element.shadowRoot.getElementById("settingsBtn"));
 
-  // A freshly created page in the same browser picks up the saved choices.
+  // A freshly created page picks up the saved choices.
   element.remove();
   const reopened = addPanel(env);
   await flush();
@@ -985,13 +1027,14 @@ test("returns to the selected group and the search", async () => {
   typeSearch(env, second, "");
   second.remove();
 
-  // The group is kept in this browser; the search only until the tab is closed.
+  // The group is kept for this user; the search only until the tab is closed.
   const third = addPanel(env);
   await flush();
   assert.equal(third.shadowRoot.getElementById("search").value, "");
   assert.equal(third.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
   typeSearch(env, third, "soup");
-  assert.equal(Object.keys(env.window.localStorage).some((key) => env.window.localStorage.getItem(key).includes("soup")), false);
+  assert.equal(env.window.localStorage.length, 0);
+  assert.equal(JSON.stringify(env.userData.values).includes("soup"), false);
 
   // Another TileMark page starts with its own group and search.
   third.panel = { config: { entry_id: "another-entry" } };
@@ -1025,4 +1068,149 @@ test("a deleted group or an emptied list comes back as All links", async () => {
     assert.equal(after.shadowRoot.getElementById("ptitleName").textContent, "All links", view);
     after.remove();
   }
+});
+
+test("settings and view follow the user to another device, and are separate for another user", async () => {
+  const userData = new FakeUserData();
+  const phone = createEnvironment(defaultResponder(), { userData });
+  const onPhone = addPanel(phone);
+  await flush();
+  clickSetting(onPhone, "style", "workshop");
+  clickSetting(onPhone, "size", "xs");
+  onPhone._setGroupSize("1", "l");
+  clickSidebar(onPhone, "2");
+  await flush();
+
+  const computer = createEnvironment(defaultResponder(), { userData });
+  const onComputer = addPanel(computer);
+  await flush();
+  const page = onComputer.shadowRoot.getElementById("page");
+  assert.equal(page.dataset.style, "workshop");
+  assert.equal(page.dataset.size, "xs");
+  assert.deepEqual({ ...onComputer._groupSizes }, { 1: "l" });
+  assert.equal(onComputer.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
+
+  // Open on both: settings follow at once, the group you are looking at stays.
+  clickSetting(onPhone, "layout", "sections");
+  clickSetting(onPhone, "layout", "panel");
+  clickSetting(onPhone, "theme", "dark");
+  clickSidebar(onPhone, "3");
+  onPhone._setGroupSize("3", "s");
+  await flush();
+  assert.equal(page.dataset.theme, "dark");
+  assert.deepEqual({ ...onComputer._groupSizes }, { 1: "l", 3: "s" });
+  assert.equal(onComputer.shadowRoot.getElementById("ptitleName").textContent, "Home / Recipes");
+
+  // Leaving the page and coming back shows the last group.
+  onComputer.remove();
+  assert.equal([...userData.subscriptions].length, 2);
+  computer.window.document.body.append(onComputer);
+  await flush();
+  assert.equal(onComputer.shadowRoot.getElementById("ptitleName").textContent, "Work");
+  typeSearch(computer, onComputer, "work");
+  onComputer.remove();
+
+  // Another user on that same browser tab starts with their own defaults.
+  computer.hass.user = { id: "bob" };
+  computer.hass.connection = userData.connection("bob");
+  const forBob = addPanel(computer);
+  await flush();
+  const bobPage = forBob.shadowRoot.getElementById("page");
+  assert.equal(bobPage.dataset.style, "classic");
+  assert.equal(bobPage.dataset.size, "m");
+  assert.equal(forBob.shadowRoot.getElementById("ptitleName").textContent, "All links");
+  assert.equal(forBob.shadowRoot.getElementById("search").value, "");
+  clickSetting(forBob, "size", "s");
+  await flush();
+  assert.equal(userData.get("ada", "tilemark_settings").size, "xs");
+  assert.equal(userData.get("bob", "tilemark_settings").size, "s");
+  forBob.remove();
+  onPhone.remove();
+});
+
+test("only opening the page saves nothing", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  assert.deepEqual(env.userData.saves, []);
+  element.remove();
+});
+
+test("quick changes do not jump back while they are being saved", async () => {
+  const env = createEnvironment(defaultResponder());
+  const element = addPanel(env);
+  await flush();
+  env.userData.delay = 30;
+  const page = element.shadowRoot.getElementById("page");
+  const seen = [];
+  clickSetting(element, "size", "s");
+  await flush(20);
+  clickSetting(element, "size", "l");
+  for (let i = 0; i < 12; i += 1) {
+    seen.push(page.dataset.size);
+    await flush(10);
+  }
+  assert.deepEqual([...new Set(seen)], ["l"]);
+  assert.equal(env.userData.get("ada", "tilemark_settings").size, "l");
+  element.remove();
+});
+
+test("what an older version kept in the browser moves to the user once", async () => {
+  const env = createEnvironment(defaultResponder());
+  const groupsKey = `tilemark.groupState.v1.${ENTRY_ID}`;
+  const storeOld = () => {
+    env.window.localStorage.setItem("tilemark.viewerPrefs.v1", JSON.stringify({ style: "workshop", size: "s" }));
+    env.window.localStorage.setItem(groupsKey, JSON.stringify({ sizes: { 1: "l" }, view: "3" }));
+  };
+  storeOld();
+  const element = addPanel(env);
+  await flush(60);
+  assert.equal(element.shadowRoot.getElementById("page").dataset.style, "workshop");
+  assert.equal(element.shadowRoot.getElementById("ptitleName").textContent, "Work");
+  assert.equal(env.userData.get("ada", "tilemark_settings").size, "s");
+  assert.deepEqual(env.userData.get("ada", `tilemark_groups_${ENTRY_ID}`).sizes, { 1: "l" });
+  assert.equal(env.window.localStorage.length, 0);
+  clickSetting(element, "style", "classic");
+  clickSidebar(element, "all");
+  await flush();
+  element.remove();
+
+  // A device with older settings does not replace what the user already has.
+  storeOld();
+  const again = addPanel(env);
+  await flush();
+  assert.equal(again.shadowRoot.getElementById("page").dataset.style, "classic");
+  assert.equal(again.shadowRoot.getElementById("ptitleName").textContent, "All links");
+  again.remove();
+});
+
+test("the page waits for the user's settings, and works without them", async () => {
+  const slow = createEnvironment(defaultResponder());
+  slow.userData.values.ada = { tilemark_settings: { style: "workshop" } };
+  slow.userData.delay = 80;
+  const waiting = addPanel(slow);
+  await flush();
+  const page = waiting.shadowRoot.getElementById("page");
+  assert.equal(page.dataset.waiting, "true");
+  assert.equal(cards(waiting).length, 0);
+  await flush(120);
+  assert.equal(page.dataset.waiting, "false");
+  assert.equal(page.dataset.style, "workshop");
+  assert.equal(cards(waiting).length, 4);
+  waiting.remove();
+
+  const broken = createEnvironment(defaultResponder());
+  broken.userData.values.ada = { tilemark_settings: { style: "workshop" } };
+  broken.userData.offline = true;
+  const element = addPanel(broken);
+  await flush();
+  assert.equal(element.shadowRoot.getElementById("page").dataset.waiting, "false");
+  assert.equal(cards(element).length, 4);
+  // A change works on the page, but never replaces settings it could not read.
+  broken.userData.offline = false;
+  clickSetting(element, "size", "l");
+  await flush();
+  assert.equal(element.shadowRoot.getElementById("page").dataset.size, "l");
+  assert.deepEqual(broken.userData.saves, []);
+  element.remove();
 });
